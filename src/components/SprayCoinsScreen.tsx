@@ -209,11 +209,9 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
 
     const res = sprayLoveCoins({
       coins: count,
-      recipientEmail: cleanRecipient
-        ? cleanRecipient.includes('@')
-          ? cleanRecipient
-          : `${cleanRecipient}@showmelove.fun`
-        : undefined,
+      // Pass the verified username or email to the protected server resolver.
+      // Never invent an email address from a username.
+      recipientEmail: cleanRecipient || undefined,
       layoutId,
     });
 
