@@ -31,7 +31,7 @@ begin
 
   select * into v_existing
   from public.wallet_transactions
-  where reference = p_reference
+  where reference = p_reference || ':sender'
   for update;
 
   if found then
