@@ -52,18 +52,27 @@ export default async function handler(req: any, res: any) {
       return json(res, 403, { error: 'This account is not authorised for the admin workspace.' });
     }
 
-    const [authUsers, wallets, successfulPayments, allFees, walletTransactions, gifts] = await Promise.all([
+    const [authUsers, wallets, successfulPayments, allFees, walletTransactions, gifts, masterWithdrawals, masterSettings] = await Promise.all([
       request(`${base}/auth/v1/admin/users?page=1&per_page=1000`, adminHeaders) as Promise<{ users?: Array<any> }>,
       request(`${base}/rest/v1/wallets?select=user_id,love_coins_balance,withdrawable_gift_coins_balance,reserved_withdrawable_gift_coins_balance,updated_at`, adminHeaders) as Promise<Array<any>>,
       requestAll(`${base}/rest/v1/payment_events?status=eq.succeeded&select=reference,user_id,amount_naira,credited_coins,fee_coins,gateway_fee_naira,settled_at,created_at&order=settled_at.desc`, adminHeaders) as Promise<Array<any>>,
       requestAll(`${base}/rest/v1/platform_fee_transactions?select=id,source,category,reference,coins,gross_fee_coins,gateway_fee_naira,net_profit_naira,created_at&order=created_at.desc`, adminHeaders) as Promise<Array<any>>,
       request(`${base}/rest/v1/wallet_transactions?select=id,user_id,kind,coins_delta,reference,created_at&order=created_at.desc&limit=30`, adminHeaders).catch(() => []) as Promise<Array<any>>,
       request(`${base}/rest/v1/gifts?select=id`, adminHeaders).catch(() => []) as Promise<Array<{ id: string }>>,
+      request(`${base}/rest/v1/master_wallet_withdrawals?select=id,amount_naira,status,created_at&order=created_at.desc&limit=10`, adminHeaders).catch(() => []) as Promise<Array<any>>,
+      request(`${base}/rest/v1/master_wallet_settings?singleton=eq.true&select=authorized_super_admin_id`, adminHeaders).catch(() => []) as Promise<Array<any>>,
     ]);
 
     const users = authUsers.users || [];
     const emailById = new Map(users.map((item: any) => [item.id, String(item.email || '')]));
     const nameById = new Map(users.map((item: any) => [item.id, String(item.user_metadata?.display_name || item.user_metadata?.full_name || item.user_metadata?.username || item.email || 'Unnamed user')]));
+    const paidMasterWithdrawals = masterWithdrawals
+      .filter((item: any) => item.status === 'paid')
+      .reduce((sum: number, item: any) => sum + number(item.amount_naira), 0);
+    const pendingMasterWithdrawals = masterWithdrawals
+      .filter((item: any) => ['verification_pending', 'approved', 'processing'].includes(item.status))
+      .reduce((sum: number, item: any) => sum + number(item.amount_naira), 0);
+    const grossNetProfit = allFees.reduce((sum, item) => sum + number(item.net_profit_naira ?? item.coins), 0);
     const feeBySource = allFees.reduce((result: Record<string, number>, item: any) => {
       const source = String(item.source || 'other');
       result[source] = (result[source] || 0) + number(item.coins);
@@ -82,12 +91,20 @@ export default async function handler(req: any, res: any) {
         creditedCoins: successfulPayments.reduce((sum, item) => sum + number(item.credited_coins), 0),
         platformFeeCoins: allFees.reduce((sum, item) => sum + number(item.gross_fee_coins ?? item.coins), 0),
         gatewayFeeNaira: allFees.reduce((sum, item) => sum + number(item.gateway_fee_naira), 0),
-        netProfitNaira: allFees.reduce((sum, item) => sum + number(item.net_profit_naira ?? item.coins), 0),
+        netProfitNaira: grossNetProfit,
         gifts: gifts.length,
         fundingCount: successfulPayments.length,
         walletTransactions: walletTransactions.length,
       },
       feeBreakdown: Object.entries(feeBySource).map(([source, coins]) => ({ source, coins })),
+      masterWallet: {
+        lifetimeEarningsNaira: grossNetProfit,
+        withdrawnNaira: paidMasterWithdrawals,
+        pendingNaira: pendingMasterWithdrawals,
+        withdrawableNaira: Math.max(0, grossNetProfit - paidMasterWithdrawals - pendingMasterWithdrawals),
+        canRequestWithdrawal: roles[0].role === 'super_admin' && masterSettings[0]?.authorized_super_admin_id === user.id,
+        withdrawals: masterWithdrawals.map((item: any) => ({ id: item.id, amountNaira: number(item.amount_naira), status: item.status, createdAt: item.created_at || null })),
+      },
       recentUsers: users
         .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))
         .slice(0, 12)
