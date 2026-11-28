@@ -312,8 +312,9 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       const prev = stateRef.current;
       const email = normalizeEmail(prev.signedInEmail);
       if (!email) return { ok: false, error: 'Sign in to spray Love Coins.' };
+      const reference = `spray_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const result = settleLoveCoinSpray(prev, {
-        id: `spray_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: reference,
         createdAt: new Date().toISOString(),
         senderEmail: email,
         recipientEmail: input.recipientEmail,
@@ -322,24 +323,38 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       });
       if (result.ok) {
         commitNext(result.nextState);
-        // Persist decreased balance directly to Supabase so window focus never reverts it
+        // The server, not the browser, performs the real debit, recipient
+        // credit, and 3% Master Wallet fee settlement atomically.
         const sb = supabase;
         if (sb) {
-          const nextBal = result.nextState.walletsByEmail[email]?.loveCoinsBalance ?? 0;
           void sb.auth.getSession().then(({ data }) => {
-            const uid = data?.session?.user?.id;
-            if (uid) {
-              void sb
-                .from('wallets')
-                .update({ love_coins_balance: nextBal, updated_at: new Date().toISOString() })
-                .eq('user_id', uid);
-            }
+            const accessToken = data?.session?.access_token;
+            if (!accessToken || !input.recipientEmail) return;
+            return fetch('/api/wallet/spray', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                reference,
+                recipient: input.recipientEmail,
+                coins: input.coins,
+                layoutId: input.layoutId,
+              }),
+            }).then(async (response) => {
+              if (!response.ok) {
+                // A focus/interval refresh restores the authoritative balance
+                // if the protected settlement rejects this optimistic visual state.
+                await refreshLiveWallet(data.session?.user?.id, email);
+              }
+            }).catch(() => refreshLiveWallet(data.session?.user?.id, email));
           });
         }
       }
       return { ok: result.ok, error: result.error };
     },
-    [commitNext],
+    [commitNext, refreshLiveWallet],
   );
 
   const markGiftRevealed = useCallback(
