@@ -42,10 +42,16 @@ import {
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../context/ThemeContext';
 import { ECONOMY_CONFIG } from '../config/economy';
+import { NIGERIAN_BANKS } from '../config/banks';
 import { ShowmeloveBrandIcon } from './GiftArtwork';
 
 export interface AdminOverview {
   generatedAt: string;
+  currentAdmin?: {
+    id: string;
+    email: string;
+    role: 'admin' | 'super_admin';
+  };
   totals: {
     users: number;
     confirmedUsers: number;
@@ -62,11 +68,19 @@ export interface AdminOverview {
     walletTransactions: number;
   };
   feeBreakdown: Array<{ source: string; coins: number }>;
+  adminMembers?: Array<{
+    userId: string;
+    email: string;
+    name: string;
+    role: 'admin' | 'super_admin';
+    isMasterAuthorized: boolean;
+  }>;
   recentUsers: Array<{
     id: string;
     email: string;
     name: string;
     username?: string;
+    role?: string;
     walletBalanceCoins?: number;
     withdrawableCoins?: number;
     createdAt: string;
@@ -129,6 +143,15 @@ export interface AdminOverview {
       id: string;
       amountNaira: number;
       status: string;
+      reference?: string;
+      destination?: {
+        bankName?: string;
+        bankCode?: string;
+        accountNumber?: string;
+        accountName?: string;
+      } | null;
+      failureReason?: string;
+      paidAt?: string | null;
       createdAt: string | null;
     }>;
   };
@@ -526,13 +549,45 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const [analyticsSeries, setAnalyticsSeries] = useState<'all' | 'users' | 'revenue'>('all');
 
   const [settingsTab, setSettingsTab] = useState<'general' | 'gifts' | 'payments' | 'notifications' | 'security'>('general');
-  const [allowAnonymousGifting, setAllowAnonymousGifting] = useState(true);
-  const [enableGiftSpraying, setEnableGiftSpraying] = useState(true);
+  const [allowAnonymousGifting, setAllowAnonymousGifting] = useState(() => {
+    try {
+      const saved = localStorage.getItem('showmelove_admin_ui_prefs_v1');
+      return saved ? JSON.parse(saved).allowAnonymousGifting ?? true : true;
+    } catch {
+      return true;
+    }
+  });
+  const [enableGiftSpraying, setEnableGiftSpraying] = useState(() => {
+    try {
+      const saved = localStorage.getItem('showmelove_admin_ui_prefs_v1');
+      return saved ? JSON.parse(saved).enableGiftSpraying ?? true : true;
+    } catch {
+      return true;
+    }
+  });
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [inAppNotifications, setInAppNotifications] = useState(true);
   const [txAlerts, setTxAlerts] = useState(true);
   const [wdAlerts, setWdAlerts] = useState(true);
   const [settingsSavedNotice, setSettingsSavedNotice] = useState('');
+
+  // Master Wallet Withdrawal Modal
+  const [mwOpen, setMwOpen] = useState(false);
+  const [mwAmount, setMwAmount] = useState('');
+  const [mwBankCode, setMwBankCode] = useState(NIGERIAN_BANKS[0]?.code || '058');
+  const [mwAccountNumber, setMwAccountNumber] = useState('');
+  const [mwAccountName, setMwAccountName] = useState('');
+  const [mwResolving, setMwResolving] = useState(false);
+  const [mwSubmitting, setMwSubmitting] = useState(false);
+  const [mwFeedback, setMwFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Admin Role Management (Security Tab)
+  const [roleEmail, setRoleEmail] = useState('');
+  const [roleSubmitting, setRoleSubmitting] = useState(false);
+  const [roleFeedback, setRoleFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Gift filter & selection
+  const [giftStatusFilter, setGiftStatusFilter] = useState<'all' | 'claimed' | 'unclaimed'>('all');
 
   // Notifications composer state
   const [notifTitle, setNotifTitle] = useState('');
@@ -540,9 +595,17 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const [notifType, setNotifType] = useState<'Welcome' | 'Promo' | 'Update' | 'Alert'>('Promo');
   const [notifTarget, setNotifTarget] = useState('All Users');
   const [notifTab, setNotifTab] = useState<'all' | 'System' | 'Promo' | 'Update' | 'Alert'>('all');
+  const [previewNotifId, setPreviewNotifId] = useState<string | null>(null);
   const [sentNotifications, setSentNotifications] = useState<
-    Array<{ id: string; title: string; message: string; type: string; status: string; sentAt: string }>
-  >([]);
+    Array<{ id: string; title: string; message: string; type: string; target: string; status: string; sentAt: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('showmelove_admin_notifications_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [logActionFilter, setLogActionFilter] = useState<string>('all');
 
@@ -571,6 +634,109 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  // Auto-resolve Master Wallet NUBAN when 10 digits are entered
+  useEffect(() => {
+    const clean = mwAccountNumber.replace(/\D/g, '');
+    if (clean.length !== 10 || !mwBankCode || !mwOpen) {
+      return;
+    }
+    let cancelled = false;
+    setMwResolving(true);
+    fetch(`/api/paystack/resolve-account?account_number=${encodeURIComponent(clean)}&bank_code=${encodeURIComponent(mwBankCode)}`)
+      .then((r) => r.json())
+      .then((res) => {
+        if (!cancelled && res?.account_name) {
+          setMwAccountName(String(res.account_name));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setMwResolving(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mwAccountNumber, mwBankCode, mwOpen]);
+
+  const handleMasterWithdrawSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMwFeedback(null);
+    const amount = Math.floor(Number(mwAmount));
+    const bank = NIGERIAN_BANKS.find((b) => b.code === mwBankCode);
+    if (!Number.isFinite(amount) || amount < 100) {
+      setMwFeedback({ type: 'error', text: 'Enter a valid amount of at least ₦100.' });
+      return;
+    }
+    if (mwAccountNumber.replace(/\D/g, '').length !== 10 || !mwAccountName.trim()) {
+      setMwFeedback({ type: 'error', text: 'Enter a valid 10-digit NUBAN and account name.' });
+      return;
+    }
+
+    setMwSubmitting(true);
+    try {
+      const { data: sessionData } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Session expired. Sign in again.');
+      const res = await fetch('/api/admin/master-withdraw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          amountNaira: amount,
+          bankCode: mwBankCode,
+          bankName: bank?.name || 'Nigerian Bank',
+          accountNumber: mwAccountNumber.replace(/\D/g, ''),
+          accountName: mwAccountName.trim(),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Failed to submit withdrawal request.');
+      setMwFeedback({ type: 'success', text: `Withdrawal request for ${formatNaira(amount)} submitted.` });
+      setMwAmount('');
+      await loadOverview();
+      setTimeout(() => {
+        setMwOpen(false);
+        setMwFeedback(null);
+      }, 1000);
+    } catch (err) {
+      setMwFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Unable to submit request.' });
+    } finally {
+      setMwSubmitting(false);
+    }
+  };
+
+  const handleRoleChange = async (email: string, role: 'admin' | 'user') => {
+    setRoleFeedback(null);
+    setRoleSubmitting(true);
+    try {
+      const { data: sessionData } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Session expired. Sign in again.');
+      const res = await fetch('/api/admin/roles', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ email, role }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || 'Unable to update role.');
+      setRoleFeedback({
+        type: 'success',
+        text: role === 'admin' ? `Granted admin access to ${email}.` : `Revoked admin access from ${email}.`,
+      });
+      setRoleEmail('');
+      await loadOverview();
+    } catch (err) {
+      setRoleFeedback({ type: 'error', text: err instanceof Error ? err.message : 'Role update failed.' });
+    } finally {
+      setRoleSubmitting(false);
+    }
+  };
 
   // Unified transaction stream from live payments, wallet transactions, and fees
   const unifiedTransactions = useMemo(() => {
@@ -1757,9 +1923,13 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         <button
                           type="button"
                           disabled={!data.masterWallet.canRequestWithdrawal}
+                          onClick={() => {
+                            setMwFeedback(null);
+                            setMwOpen(true);
+                          }}
                           title={
                             data.masterWallet.canRequestWithdrawal
-                              ? 'Protected by Super Admin email verification'
+                              ? 'Request Master Wallet withdrawal'
                               : 'Only the authorised Super Admin can request a withdrawal'
                           }
                           className="rounded-xl bg-[#ECFDF5] p-3 text-center text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-45 disabled:cursor-not-allowed dark:bg-emerald-500/15 dark:text-emerald-300 cursor-pointer"
@@ -1866,15 +2036,20 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           { name: 'Velvet Rose', price: '₦2,500', bg: 'bg-[#F5F3FF] dark:bg-violet-500/10', emoji: '🌹' },
                           { name: 'Teddy Hug', price: '₦5,000', bg: 'bg-[#FEF3C7] dark:bg-amber-500/10', emoji: '🧸' },
                           { name: 'Celebration Box', price: '₦10,000', bg: 'bg-[#EFF6FF] dark:bg-sky-500/10', emoji: '🎁' },
-                        ].map((cat) => (
-                          <div key={cat.name} className={`rounded-2xl p-4 text-center ${cat.bg}`}>
-                            <div className="text-2xl mb-1">{cat.emoji}</div>
-                            <p className="text-xs font-extrabold">{cat.name}</p>
-                            <p className="mt-0.5 text-[11px] font-bold text-[#7C3AED] dark:text-purple-300">
-                              From {cat.price}
-                            </p>
-                          </div>
-                        ))}
+                        ].map((cat) => {
+                          const sentCount = (data.recentGifts || []).filter(
+                            (g) => g.giftName.toLowerCase() === cat.name.toLowerCase(),
+                          ).length;
+                          return (
+                            <div key={cat.name} className={`rounded-2xl p-4 text-center ${cat.bg}`}>
+                              <div className="text-2xl mb-1">{cat.emoji}</div>
+                              <p className="text-xs font-extrabold">{cat.name}</p>
+                              <p className="mt-0.5 text-[11px] font-bold text-[#7C3AED] dark:text-purple-300">
+                                From {cat.price} · {sentCount} sent
+                              </p>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1900,7 +2075,25 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                   </div>
 
                   <div className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28]">
-                    <h3 className="text-sm font-extrabold mb-3">Recent Gifts Activity</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                      <h3 className="text-sm font-extrabold">Recent Gifts Activity</h3>
+                      <div className="flex items-center gap-1.5">
+                        {(['all', 'claimed', 'unclaimed'] as const).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => setGiftStatusFilter(f)}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize cursor-pointer ${
+                              giftStatusFilter === f
+                                ? 'bg-[#7C3AED] text-white'
+                                : 'bg-[#F4F0FA] text-[#5E4B75] dark:bg-white/10 dark:text-purple-200'
+                            }`}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     {!data.recentGifts || data.recentGifts.length === 0 ? (
                       <p className="py-8 text-center text-xs text-[#7B6B91]">No live gifts recorded yet.</p>
                     ) : (
@@ -1917,7 +2110,19 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#F4F0FA] dark:divide-white/5">
-                            {data.recentGifts.map((g) => (
+                            {data.recentGifts
+                              .filter((g) => {
+                                if (giftStatusFilter === 'claimed' && !g.claimedAt) return false;
+                                if (giftStatusFilter === 'unclaimed' && g.claimedAt) return false;
+                                const q = globalQuery.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  g.senderName.toLowerCase().includes(q) ||
+                                  g.recipientName.toLowerCase().includes(q) ||
+                                  g.giftName.toLowerCase().includes(q)
+                                );
+                              })
+                              .map((g) => (
                               <tr key={g.id}>
                                 <td className="py-2.5 pr-3 font-bold">{g.senderName}</td>
                                 <td className="py-2.5 pr-3">{g.giftName}</td>
@@ -2065,12 +2270,59 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           <div className="space-y-2 text-xs">
                             <div className="flex justify-between">
                               <span className="text-[#7B6B91]">Request ID</span>
-                              <span className="font-mono font-bold">{selectedWithdrawal.id.slice(0, 14)}</span>
+                              <span className="font-mono font-bold">{selectedWithdrawal.reference || selectedWithdrawal.id.slice(0, 14)}</span>
                             </div>
+                            {selectedWithdrawal.destination?.bankName && (
+                              <div className="flex justify-between">
+                                <span className="text-[#7B6B91]">Bank</span>
+                                <span className="font-bold">{selectedWithdrawal.destination.bankName}</span>
+                              </div>
+                            )}
+                            {selectedWithdrawal.destination?.accountNumber && (
+                              <div className="flex justify-between">
+                                <span className="text-[#7B6B91]">Account</span>
+                                <span className="font-mono font-bold">
+                                  {selectedWithdrawal.destination.accountName
+                                    ? `${selectedWithdrawal.destination.accountName} (${selectedWithdrawal.destination.accountNumber})`
+                                    : selectedWithdrawal.destination.accountNumber}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex justify-between">
                               <span className="text-[#7B6B91]">Date</span>
                               <span className="font-bold">{formatDate(selectedWithdrawal.createdAt)}</span>
                             </div>
+                            {selectedWithdrawal.failureReason && (
+                              <p className="rounded-lg bg-rose-500/10 p-2 text-[11px] text-rose-500">
+                                {selectedWithdrawal.failureReason}
+                              </p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const content = [
+                                  'SHOWMELOVE MASTER WALLET PAYOUT RECEIPT',
+                                  '========================================',
+                                  `Reference: ${selectedWithdrawal.reference || selectedWithdrawal.id}`,
+                                  `Amount: ${formatNaira(selectedWithdrawal.amountNaira)}`,
+                                  `Status: ${humanize(selectedWithdrawal.status)}`,
+                                  `Bank: ${selectedWithdrawal.destination?.bankName || 'N/A'}`,
+                                  `Account: ${selectedWithdrawal.destination?.accountNumber || 'N/A'}`,
+                                  `Account Name: ${selectedWithdrawal.destination?.accountName || 'N/A'}`,
+                                  `Requested At: ${formatDate(selectedWithdrawal.createdAt)}`,
+                                ].join('\n');
+                                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = `receipt-${selectedWithdrawal.reference || selectedWithdrawal.id.slice(0, 8)}.txt`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F4F0FA] py-2 font-bold text-[#7C3AED] hover:bg-[#7C3AED] hover:text-white dark:bg-white/10 cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Download Receipt
+                            </button>
                           </div>
                         </>
                       ) : (
@@ -2231,148 +2483,258 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                   </div>
 
                   <div className="grid gap-6 lg:grid-cols-2">
-                    <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-4">
-                      <h3 className="text-sm font-extrabold">General Settings</h3>
-                      <div className="space-y-3 text-xs">
-                        <div>
-                          <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
-                            Platform Name
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value="ShowMeLove"
-                            className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
-                            Website URL
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value="https://showmelove.fun"
-                            className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
-                            Time Zone
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value="(GMT +1:00) West Africa Time"
-                            className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
-                          />
-                        </div>
-                      </div>
-                    </section>
-
-                    <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-4">
-                      <h3 className="text-sm font-extrabold">Gift &amp; Fee Policy</h3>
-                      <div className="space-y-3 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold">Allow Anonymous Gifting</span>
-                          <button
-                            type="button"
-                            onClick={() => setAllowAnonymousGifting((v) => !v)}
-                            className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
-                              allowAnonymousGifting ? 'bg-[#7C3AED]' : 'bg-slate-300'
-                            }`}
-                          >
-                            <div
-                              className={`h-5 w-5 rounded-full bg-white transition ${
-                                allowAnonymousGifting ? 'translate-x-5' : ''
-                              }`}
+                    {settingsTab === 'general' && (
+                      <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-4 lg:col-span-2">
+                        <h3 className="text-sm font-extrabold">General Settings</h3>
+                        <div className="grid gap-4 sm:grid-cols-3 text-xs">
+                          <div>
+                            <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
+                              Platform Name
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value="ShowMeLove"
+                              className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
                             />
-                          </button>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold">Enable Gift Spraying</span>
-                          <button
-                            type="button"
-                            onClick={() => setEnableGiftSpraying((v) => !v)}
-                            className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
-                              enableGiftSpraying ? 'bg-[#7C3AED]' : 'bg-slate-300'
-                            }`}
-                          >
-                            <div
-                              className={`h-5 w-5 rounded-full bg-white transition ${
-                                enableGiftSpraying ? 'translate-x-5' : ''
-                              }`}
+                          </div>
+                          <div>
+                            <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
+                              Website URL
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value="https://showmelove.fun"
+                              className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
                             />
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 pt-2">
-                          <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
-                            <p className="text-[10px] text-[#7B6B91]">Funding Fee</p>
-                            <p className="font-extrabold">{ECONOMY_CONFIG.FUNDING_FEE_BPS / 100}%</p>
                           </div>
-                          <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
-                            <p className="text-[10px] text-[#7B6B91]">Guest Gift Fee</p>
-                            <p className="font-extrabold">{ECONOMY_CONFIG.GUEST_GIFT_FEE_BPS / 100}%</p>
-                          </div>
-                          <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
-                            <p className="text-[10px] text-[#7B6B91]">Spray Fee</p>
-                            <p className="font-extrabold">{ECONOMY_CONFIG.SPRAY_FEE_BPS / 100}%</p>
+                          <div>
+                            <label className="block font-semibold text-[#5E4B75] dark:text-[#C5B4D9] mb-1">
+                              Time Zone
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value="(GMT +1:00) West Africa Time"
+                              className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 font-bold dark:border-white/10 dark:bg-white/5"
+                            />
                           </div>
                         </div>
-                      </div>
-                    </section>
+                      </section>
+                    )}
 
-                    <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-3">
-                      <h3 className="text-sm font-extrabold">Payment Providers</h3>
-                      <div className="flex items-center justify-between rounded-xl border border-[#ECE7F6] p-3 text-xs dark:border-white/10">
-                        <div className="flex items-center gap-2">
-                          <CreditCard className="h-4 w-4 text-[#7C3AED]" />
-                          <span className="font-bold">Paystack Live Gateway</span>
-                        </div>
-                        <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600">
-                          ● Active
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#7B6B91]">
-                        High-value withdrawal threshold is locked at {formatNaira(ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA)}.
-                      </p>
-                    </section>
-
-                    <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-3">
-                      <h3 className="text-sm font-extrabold">Notification Alerts</h3>
-                      {[
-                        { label: 'Email Notifications', val: emailNotifications, set: setEmailNotifications },
-                        { label: 'In-App Notifications', val: inAppNotifications, set: setInAppNotifications },
-                        { label: 'Transaction Alerts', val: txAlerts, set: setTxAlerts },
-                        { label: 'Withdrawal Alerts', val: wdAlerts, set: setWdAlerts },
-                      ].map((row) => (
-                        <div key={row.label} className="flex items-center justify-between text-xs">
-                          <span className="font-semibold">{row.label}</span>
+                    {settingsTab === 'gifts' && (
+                      <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-4 lg:col-span-2">
+                        <h3 className="text-sm font-extrabold">Gift &amp; Fee Policy</h3>
+                        <div className="space-y-3 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold">Allow Anonymous Gifting</span>
+                            <button
+                              type="button"
+                              onClick={() => setAllowAnonymousGifting((v: boolean) => !v)}
+                              className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
+                                allowAnonymousGifting ? 'bg-[#7C3AED]' : 'bg-slate-300'
+                              }`}
+                            >
+                              <div
+                                className={`h-5 w-5 rounded-full bg-white transition ${
+                                  allowAnonymousGifting ? 'translate-x-5' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold">Enable Gift Spraying</span>
+                            <button
+                              type="button"
+                              onClick={() => setEnableGiftSpraying((v: boolean) => !v)}
+                              className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
+                                enableGiftSpraying ? 'bg-[#7C3AED]' : 'bg-slate-300'
+                              }`}
+                            >
+                              <div
+                                className={`h-5 w-5 rounded-full bg-white transition ${
+                                  enableGiftSpraying ? 'translate-x-5' : ''
+                                }`}
+                              />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 pt-2">
+                            <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
+                              <p className="text-[10px] text-[#7B6B91]">Funding Fee</p>
+                              <p className="font-extrabold">{ECONOMY_CONFIG.FUNDING_FEE_BPS / 100}%</p>
+                            </div>
+                            <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
+                              <p className="text-[10px] text-[#7B6B91]">Guest Gift Fee</p>
+                              <p className="font-extrabold">{ECONOMY_CONFIG.GUEST_GIFT_FEE_BPS / 100}%</p>
+                            </div>
+                            <div className="rounded-xl bg-[#FAF8FE] p-2.5 text-center dark:bg-white/5">
+                              <p className="text-[10px] text-[#7B6B91]">Spray Fee</p>
+                              <p className="font-extrabold">{ECONOMY_CONFIG.SPRAY_FEE_BPS / 100}%</p>
+                            </div>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => row.set((v) => !v)}
-                            className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
-                              row.val ? 'bg-[#7C3AED]' : 'bg-slate-300'
+                            onClick={() => {
+                              localStorage.setItem(
+                                'showmelove_admin_ui_prefs_v1',
+                                JSON.stringify({ allowAnonymousGifting, enableGiftSpraying }),
+                              );
+                              setSettingsSavedNotice('Gift preferences saved.');
+                              setTimeout(() => setSettingsSavedNotice(''), 2500);
+                            }}
+                            className="mt-2 rounded-xl bg-[#7C3AED] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                          >
+                            ✓ Save Gift Policy
+                          </button>
+                          {settingsSavedNotice && (
+                            <p className="text-xs font-bold text-emerald-500">{settingsSavedNotice}</p>
+                          )}
+                        </div>
+                      </section>
+                    )}
+
+                    {settingsTab === 'payments' && (
+                      <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-3 lg:col-span-2">
+                        <h3 className="text-sm font-extrabold">Payment Providers &amp; Withdrawal Rules</h3>
+                        <div className="flex items-center justify-between rounded-xl border border-[#ECE7F6] p-3 text-xs dark:border-white/10">
+                          <div className="flex items-center gap-2">
+                            <CreditCard className="h-4 w-4 text-[#7C3AED]" />
+                            <span className="font-bold">Paystack Live Gateway</span>
+                          </div>
+                          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600">
+                            ● Active
+                          </span>
+                        </div>
+                        <div className="rounded-xl bg-[#FAF8FE] p-3.5 text-xs space-y-1 dark:bg-white/5">
+                          <p className="font-bold">Locked Withdrawal Approval Policy</p>
+                          <p className="text-[#6B5A82] dark:text-[#C5B4D9]">
+                            Withdrawals up to <strong>{formatNaira(ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA)}</strong> are settled automatically. Only requests strictly above ₦2,000,000 require manual review.
+                          </p>
+                        </div>
+                      </section>
+                    )}
+
+                    {settingsTab === 'notifications' && (
+                      <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-3 lg:col-span-2">
+                        <h3 className="text-sm font-extrabold">Notification Alerts</h3>
+                        {[
+                          { label: 'Email Notifications', val: emailNotifications, set: setEmailNotifications },
+                          { label: 'In-App Notifications', val: inAppNotifications, set: setInAppNotifications },
+                          { label: 'Transaction Alerts', val: txAlerts, set: setTxAlerts },
+                          { label: 'Withdrawal Alerts', val: wdAlerts, set: setWdAlerts },
+                        ].map((row) => (
+                          <div key={row.label} className="flex items-center justify-between text-xs">
+                            <span className="font-semibold">{row.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => row.set((v) => !v)}
+                              className={`h-6 w-11 rounded-full transition p-0.5 cursor-pointer ${
+                                row.val ? 'bg-[#7C3AED]' : 'bg-slate-300'
+                              }`}
+                            >
+                              <div className={`h-5 w-5 rounded-full bg-white transition ${row.val ? 'translate-x-5' : ''}`} />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsSavedNotice('Notification preferences saved.');
+                            setTimeout(() => setSettingsSavedNotice(''), 2500);
+                          }}
+                          className="mt-2 rounded-xl bg-[#7C3AED] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
+                        >
+                          ✓ Save Settings
+                        </button>
+                        {settingsSavedNotice && (
+                          <p className="text-xs font-bold text-emerald-500">{settingsSavedNotice}</p>
+                        )}
+                      </section>
+                    )}
+
+                    {settingsTab === 'security' && (
+                      <section className="rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] space-y-4 lg:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-extrabold">Admin Role Management</h3>
+                            <p className="text-xs text-[#6B5A82] dark:text-[#C5B4D9]">
+                              Database-enforced roles from <code className="font-mono">public.user_roles</code>.
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-violet-500/10 px-3 py-1 text-[11px] font-bold text-[#7C3AED]">
+                            Your Role: {humanize(data.currentAdmin?.role || 'admin')}
+                          </span>
+                        </div>
+
+                        {data.currentAdmin?.role === 'super_admin' && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (roleEmail.trim()) void handleRoleChange(roleEmail.trim(), 'admin');
+                            }}
+                            className="flex flex-wrap gap-2"
+                          >
+                            <input
+                              type="email"
+                              value={roleEmail}
+                              onChange={(e) => setRoleEmail(e.target.value)}
+                              placeholder="Enter verified user email to grant admin..."
+                              className="flex-1 min-w-[220px] rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2 text-xs outline-none focus:border-[#7C3AED] dark:border-white/10 dark:bg-white/5"
+                            />
+                            <button
+                              type="submit"
+                              disabled={roleSubmitting || !roleEmail.trim()}
+                              className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                            >
+                              {roleSubmitting ? 'Updating…' : '+ Grant Admin'}
+                            </button>
+                          </form>
+                        )}
+
+                        {roleFeedback && (
+                          <p
+                            className={`text-xs font-bold ${
+                              roleFeedback.type === 'error' ? 'text-rose-500' : 'text-emerald-500'
                             }`}
                           >
-                            <div className={`h-5 w-5 rounded-full bg-white transition ${row.val ? 'translate-x-5' : ''}`} />
-                          </button>
+                            {roleFeedback.text}
+                          </p>
+                        )}
+
+                        <div className="divide-y divide-[#F4F0FA] dark:divide-white/5">
+                          {(data.adminMembers || []).map((m) => (
+                            <div key={m.userId} className="flex items-center justify-between gap-3 py-3 text-xs">
+                              <div>
+                                <p className="font-bold">{m.name}</p>
+                                <p className="text-[11px] text-[#7B6B91]">{m.email}</p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                {m.isMasterAuthorized && (
+                                  <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-600">
+                                    Master Wallet Owner
+                                  </span>
+                                )}
+                                <span className="rounded-full bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-bold text-[#7C3AED]">
+                                  {humanize(m.role)}
+                                </span>
+                                {data.currentAdmin?.role === 'super_admin' && m.role !== 'super_admin' && (
+                                  <button
+                                    type="button"
+                                    disabled={roleSubmitting}
+                                    onClick={() => void handleRoleChange(m.email, 'user')}
+                                    className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-500 hover:bg-rose-500/20 cursor-pointer"
+                                  >
+                                    Revoke
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettingsSavedNotice('Admin UI preferences saved.');
-                          setTimeout(() => setSettingsSavedNotice(''), 2500);
-                        }}
-                        className="mt-2 w-full rounded-xl bg-[#7C3AED] py-2.5 text-xs font-extrabold text-white hover:bg-[#6D28D9] cursor-pointer"
-                      >
-                        ✓ Save Settings
-                      </button>
-                      {settingsSavedNotice && (
-                        <p className="text-center text-xs font-bold text-emerald-500">{settingsSavedNotice}</p>
-                      )}
-                    </section>
+                      </section>
+                    )}
                   </div>
                 </div>
               )}
@@ -2446,7 +2808,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           {sentNotifications
                             .filter((n) => notifTab === 'all' || n.type === notifTab)
                             .map((n) => (
-                              <div key={n.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                              <div
+                                key={n.id}
+                                onClick={() => setPreviewNotifId(n.id)}
+                                className="py-3 flex items-center justify-between gap-3 text-xs cursor-pointer hover:bg-[#FAF8FE] dark:hover:bg-white/5 px-2 rounded-lg"
+                              >
                                 <div>
                                   <p className="font-bold">{n.title}</p>
                                   <p className="text-[11px] text-[#7B6B91]">{n.message}</p>
@@ -2466,19 +2832,25 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         <p className="text-xs font-extrabold flex items-center gap-1.5">
                           <Eye className="h-3.5 w-3.5 text-[#7C3AED]" /> Notification Preview
                         </p>
-                        <div className="flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#F5F3FF] to-[#FFF0F7] p-3 dark:from-violet-500/15 dark:to-pink-500/15">
-                          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#FF2385] to-[#7C3AED] text-white">
-                            <Heart className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-extrabold">
-                              {notifTitle.trim() || 'Gift Season is Here! 🎁'}
-                            </p>
-                            <p className="truncate text-[11px] text-[#6B5A82] dark:text-[#C5B4D9]">
-                              {notifMessage.trim() || 'Send gifts, spread love and earn rewards on ShowMeLove.'}
-                            </p>
-                          </div>
-                        </div>
+                        {(() => {
+                          const selected = sentNotifications.find((n) => n.id === previewNotifId);
+                          const previewTitle = notifTitle.trim() || selected?.title || 'Gift Season is Here! 🎁';
+                          const previewMsg =
+                            notifMessage.trim() ||
+                            selected?.message ||
+                            'Send gifts, spread love and earn rewards on ShowMeLove.';
+                          return (
+                            <div className="flex items-center gap-3 rounded-xl bg-gradient-to-r from-[#F5F3FF] to-[#FFF0F7] p-3 dark:from-violet-500/15 dark:to-pink-500/15">
+                              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#FF2385] to-[#7C3AED] text-white">
+                                <Heart className="h-5 w-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-extrabold">{previewTitle}</p>
+                                <p className="truncate text-[11px] text-[#6B5A82] dark:text-[#C5B4D9]">{previewMsg}</p>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Composer */}
@@ -2486,17 +2858,23 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         onSubmit={(e) => {
                           e.preventDefault();
                           if (!notifTitle.trim() || !notifMessage.trim()) return;
-                          setSentNotifications((prev) => [
-                            {
-                              id: `notif_${Date.now()}`,
-                              title: notifTitle.trim(),
-                              message: notifMessage.trim(),
-                              type: notifType,
-                              status: 'Queued',
-                              sentAt: new Date().toISOString(),
-                            },
-                            ...prev,
-                          ]);
+                          const nextItem = {
+                            id: `notif_${Date.now()}`,
+                            title: notifTitle.trim(),
+                            message: notifMessage.trim(),
+                            type: notifType,
+                            target: notifTarget,
+                            status: 'Saved',
+                            sentAt: new Date().toISOString(),
+                          };
+                          setSentNotifications((prev) => {
+                            const updated = [nextItem, ...prev];
+                            try {
+                              localStorage.setItem('showmelove_admin_notifications_v1', JSON.stringify(updated));
+                            } catch {}
+                            return updated;
+                          });
+                          setPreviewNotifId(nextItem.id);
                           setNotifTitle('');
                           setNotifMessage('');
                         }}
@@ -2612,7 +2990,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {['all', 'Wallet Funding', 'Registered User', 'Master Withdrawal'].map((act) => (
+                    {['all', ...Array.from(new Set(unifiedLogs.map((l) => l.action))).slice(0, 5)].map((act) => (
                       <button
                         key={act}
                         type="button"
@@ -2647,7 +3025,16 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                             </thead>
                             <tbody className="divide-y divide-[#F4F0FA] dark:divide-white/5">
                               {unifiedLogs
-                                .filter((l) => logActionFilter === 'all' || l.action === logActionFilter)
+                                .filter((l) => {
+                                  if (logActionFilter !== 'all' && l.action !== logActionFilter) return false;
+                                  const q = globalQuery.trim().toLowerCase();
+                                  if (!q) return true;
+                                  return (
+                                    l.user.toLowerCase().includes(q) ||
+                                    l.action.toLowerCase().includes(q) ||
+                                    l.details.toLowerCase().includes(q)
+                                  );
+                                })
                                 .slice(0, 30)
                                 .map((l, idx) => (
                                   <tr key={l.id}>
@@ -2714,6 +3101,118 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
           )}
         </main>
       </div>
+
+      {/* Master Wallet Withdrawal Modal */}
+      {mwOpen && data && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-[#ECE7F6] bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-[#170C28] space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                  <Banknote className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold">Withdraw Master Wallet</h3>
+                  <p className="text-[11px] text-[#7B6B91]">
+                    Available: <strong>{formatNaira(data.masterWallet.withdrawableNaira)}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMwOpen(false)}
+                className="grid h-8 w-8 place-items-center rounded-lg bg-[#F4F0FA] text-[#5E4B75] dark:bg-white/10 dark:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleMasterWithdrawSubmit} className="space-y-3 text-xs">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Amount (₦)</label>
+                  <button
+                    type="button"
+                    onClick={() => setMwAmount(String(Math.floor(data.masterWallet.withdrawableNaira)))}
+                    className="text-[11px] font-bold text-[#7C3AED] hover:underline cursor-pointer"
+                  >
+                    Use Max
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={100}
+                  max={data.masterWallet.withdrawableNaira}
+                  value={mwAmount}
+                  onChange={(e) => setMwAmount(e.target.value)}
+                  placeholder="Enter amount in Naira"
+                  className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2.5 font-bold tabular-nums outline-none focus:border-[#7C3AED] dark:border-white/10 dark:bg-white/5"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Nigerian Bank</label>
+                <select
+                  value={mwBankCode}
+                  onChange={(e) => setMwBankCode(e.target.value)}
+                  className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2.5 font-semibold outline-none focus:border-[#7C3AED] dark:border-white/10 dark:bg-white/5"
+                >
+                  {NIGERIAN_BANKS.map((b) => (
+                    <option key={b.code} value={b.code}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Account Number (10-digit NUBAN)</label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={mwAccountNumber}
+                  onChange={(e) => setMwAccountNumber(e.target.value.replace(/\D/g, ''))}
+                  placeholder="0123456789"
+                  className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2.5 font-mono font-bold outline-none focus:border-[#7C3AED] dark:border-white/10 dark:bg-white/5"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  Account Name {mwResolving && <span className="text-[#7C3AED]">(Resolving…)</span>}
+                </label>
+                <input
+                  type="text"
+                  value={mwAccountName}
+                  onChange={(e) => setMwAccountName(e.target.value)}
+                  placeholder="Resolved account name"
+                  className="w-full rounded-xl border border-[#E5DDF4] bg-[#FAF8FE] px-3 py-2.5 font-bold outline-none focus:border-[#7C3AED] dark:border-white/10 dark:bg-white/5"
+                />
+              </div>
+
+              {mwFeedback && (
+                <p
+                  className={`rounded-xl p-2.5 font-bold ${
+                    mwFeedback.type === 'error'
+                      ? 'bg-rose-500/10 text-rose-500'
+                      : 'bg-emerald-500/10 text-emerald-500'
+                  }`}
+                >
+                  {mwFeedback.text}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={mwSubmitting || data.masterWallet.withdrawableNaira < 100}
+                className="w-full rounded-xl bg-emerald-600 py-3 font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                {mwSubmitting ? 'Submitting Request…' : 'Submit Withdrawal Request'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
