@@ -396,14 +396,11 @@ export function WalletScreen({
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="shrink-0 relative">
-                <img
-                  src="/assets/showmelove-brand-heart.jpg"
-                  alt="Showmelove Mascot"
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover shadow-md border-2 border-white/30"
+                <LoveCoinHeartSvg
+                  className="w-14 h-14 sm:w-16 sm:h-16"
+                  alt="Showmelove Love Coin Mascot"
+                  priority
                 />
-                <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 border border-white text-[10px] shadow-xs">
-                  🪙
-                </span>
               </div>
 
               <div className="min-w-0">
