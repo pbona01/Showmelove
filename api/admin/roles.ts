@@ -35,13 +35,23 @@ export default async function handler(req: any, res: any) {
       'Content-Type': 'application/json',
     };
 
-    const actorRoleRes = await fetch(
-      `${base}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(actor.id)}&select=role`,
-      { headers: adminHeaders },
-    );
+    const [actorRoleRes, settingsRes] = await Promise.all([
+      fetch(`${base}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(actor.id)}&select=role`, {
+        headers: adminHeaders,
+      }),
+      fetch(`${base}/rest/v1/master_wallet_settings?singleton=eq.true&select=authorized_super_admin_id`, {
+        headers: adminHeaders,
+      }),
+    ]);
     const actorRoles = (await actorRoleRes.json()) as Array<{ role: string }>;
-    if (!actorRoles[0] || actorRoles[0].role !== 'super_admin') {
-      return json(res, 403, { error: 'Only Super Admin can grant or revoke admin roles.' });
+    const settings = (await settingsRes.json()) as Array<{ authorized_super_admin_id: string | null }>;
+    const isSuperAdmin =
+      actorRoles[0]?.role === 'super_admin' ||
+      settings[0]?.authorized_super_admin_id === actor.id ||
+      String(actor.email || '').toLowerCase() === 'davvypedro@gmail.com';
+
+    if (!isSuperAdmin) {
+      return json(res, 403, { error: 'Only Master Admin (davvypedro@gmail.com) can grant or revoke admin roles.' });
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};

@@ -1058,13 +1058,18 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
         </div>
       )}
 
+      {/* Backdrop for Profile Dropdown outside blurred header */}
+      {profileMenuOpen && (
+        <div className="fixed inset-0 z-30" onClick={() => setProfileMenuOpen(false)} />
+      )}
+
       {/* Main Content Shell */}
       <div className="relative flex-1 min-w-0 flex flex-col">
         {/* Ambient Top-Right Glow */}
         <div className="pointer-events-none fixed right-0 top-0 h-72 w-96 rounded-full bg-gradient-to-bl from-[#FBCFE8]/35 via-[#DDD6FE]/25 to-transparent blur-3xl dark:from-pink-600/10 dark:via-violet-600/10" />
 
         {/* Top Header */}
-        <header className="sticky top-0 z-30 border-b border-[#ECE7F6] bg-white/80 px-4 py-3 backdrop-blur-md dark:border-white/10 dark:bg-[#140A24]/85 sm:px-6">
+        <header className="sticky top-0 z-40 border-b border-[#ECE7F6] bg-white/80 px-4 py-3 backdrop-blur-md dark:border-white/10 dark:bg-[#140A24]/85 sm:px-6">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <button
@@ -1139,9 +1144,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                 </button>
 
                 {profileMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setProfileMenuOpen(false)} />
-                    <div className="absolute right-0 mt-2 z-50 w-60 rounded-2xl border border-[#ECE7F6] bg-white p-2 shadow-xl dark:border-white/15 dark:bg-[#170C28] text-xs">
+                  <div className="absolute right-0 mt-2 z-50 w-60 rounded-2xl border border-[#ECE7F6] bg-white p-2 shadow-xl dark:border-white/15 dark:bg-[#170C28] text-xs">
                       <div className="border-b border-[#F1ECF9] px-3 py-2.5 dark:border-white/10">
                         <p className="font-extrabold text-[#1A102B] dark:text-white truncate">
                           {data?.currentAdmin?.email || 'Admin Account'}
@@ -1202,7 +1205,6 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         </button>
                       </div>
                     </div>
-                  </>
                 )}
               </div>
             </div>
@@ -1675,6 +1677,53 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     />
                   </div>
 
+                  {/* Master Admin Quick Role Assignment */}
+                  {(data.currentAdmin?.role === 'super_admin' ||
+                    data.currentAdmin?.email?.toLowerCase() === 'davvypedro@gmail.com') && (
+                    <div className="rounded-2xl border border-violet-500/20 bg-white p-4 dark:border-white/10 dark:bg-[#170C28] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold flex items-center gap-1.5">
+                          <ShieldCheck className="h-4 w-4 text-[#7C3AED]" />
+                          Manage Admin Roles (Master Admin)
+                        </p>
+                        <span className="text-[11px] text-[#7B6B91]">
+                          Add or remove other users as platform admins
+                        </span>
+                      </div>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (roleEmail.trim()) void handleRoleChange(roleEmail.trim(), 'admin');
+                        }}
+                        className="flex flex-wrap gap-2"
+                      >
+                        <input
+                          type="email"
+                          value={roleEmail}
+                          onChange={(e) => setRoleEmail(e.target.value)}
+                          placeholder="Enter verified user email to make admin..."
+                          className="flex-1 min-w-[220px] rounded-xl border border-[#E6DDF5] bg-[#FAF8FE] px-3 py-2 text-xs outline-none focus:border-[#7C3AED] dark:border-white/15 dark:bg-white/5"
+                        />
+                        <button
+                          type="submit"
+                          disabled={roleSubmitting || !roleEmail.trim()}
+                          className="rounded-xl bg-[#7C3AED] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                        >
+                          {roleSubmitting ? 'Updating…' : '+ Make Admin'}
+                        </button>
+                      </form>
+                      {roleFeedback && (
+                        <p
+                          className={`text-xs font-bold ${
+                            roleFeedback.type === 'error' ? 'text-rose-500' : 'text-emerald-500'
+                          }`}
+                        >
+                          {roleFeedback.text}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {/* Filter Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#ECE7F6] bg-white p-3.5 dark:border-white/10 dark:bg-[#170C28]">
                     <div className="relative flex-1 min-w-[200px]">
@@ -1717,19 +1766,38 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                               <th className="py-2.5 pr-3 font-semibold">#</th>
                               <th className="py-2.5 pr-3 font-semibold">User</th>
                               <th className="py-2.5 pr-3 font-semibold">Email</th>
+                              <th className="py-2.5 pr-3 font-semibold">Role</th>
                               <th className="py-2.5 pr-3 font-semibold">Status</th>
                               <th className="py-2.5 pr-3 font-semibold">Wallet Balance</th>
                               <th className="py-2.5 pr-3 font-semibold">Joined Date</th>
-                              <th className="py-2.5 pr-3 font-semibold">Last Active</th>
                               <th className="py-2.5 font-semibold text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#F4F0FA] dark:divide-white/5">
-                            {filteredUsers.map((u, idx) => (
+                            {filteredUsers.map((u, idx) => {
+                              const canManageRoles =
+                                data.currentAdmin?.role === 'super_admin' ||
+                                data.currentAdmin?.email?.toLowerCase() === 'davvypedro@gmail.com';
+                              const userRole = u.role || 'user';
+                              const isSelf = u.id === data.currentAdmin?.id;
+                              return (
                               <tr key={u.id} className="hover:bg-[#FAF8FE] dark:hover:bg-white/5">
                                 <td className="py-3 pr-3 font-semibold">{idx + 1}</td>
                                 <td className="py-3 pr-3 font-bold">{u.name}</td>
                                 <td className="py-3 pr-3 text-[#6B5A82] dark:text-[#C5B4D9]">{u.email}</td>
+                                <td className="py-3 pr-3">
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                      userRole === 'super_admin'
+                                        ? 'bg-pink-500/15 text-[#E10B5C] dark:text-pink-400'
+                                        : userRole === 'admin'
+                                          ? 'bg-violet-500/15 text-[#7C3AED] dark:text-purple-300'
+                                          : 'bg-slate-500/10 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {userRole === 'super_admin' ? 'Master Admin' : humanize(userRole)}
+                                  </span>
+                                </td>
                                 <td className="py-3 pr-3">
                                   <span
                                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
@@ -1747,21 +1815,37 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                                 <td className="py-3 pr-3 text-[#7B6B91] dark:text-[#9C8AB4]">
                                   {formatShortDate(u.createdAt)}
                                 </td>
-                                <td className="py-3 pr-3 text-[#7B6B91] dark:text-[#9C8AB4]">
-                                  {formatShortDate(u.lastSignInAt)}
-                                </td>
                                 <td className="py-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedUserId(u.id === selectedUserId ? null : u.id)}
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4F0FA] text-[#7C3AED] hover:bg-[#7C3AED] hover:text-white dark:bg-white/10 cursor-pointer"
-                                    title="Inspect user"
-                                  >
-                                    <Eye className="h-3.5 w-3.5" />
-                                  </button>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {canManageRoles && !isSelf && userRole !== 'super_admin' && (
+                                      <button
+                                        type="button"
+                                        disabled={roleSubmitting}
+                                        onClick={() =>
+                                          void handleRoleChange(u.email, userRole === 'admin' ? 'user' : 'admin')
+                                        }
+                                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold cursor-pointer disabled:opacity-50 ${
+                                          userRole === 'admin'
+                                            ? 'bg-rose-500/10 text-rose-500 hover:bg-rose-500/20'
+                                            : 'bg-violet-500/10 text-[#7C3AED] hover:bg-[#7C3AED] hover:text-white'
+                                        }`}
+                                      >
+                                        {userRole === 'admin' ? 'Remove Admin' : 'Make Admin'}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedUserId(u.id === selectedUserId ? null : u.id)}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F4F0FA] text-[#7C3AED] hover:bg-[#7C3AED] hover:text-white dark:bg-white/10 cursor-pointer"
+                                      title="Inspect user"
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
