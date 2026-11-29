@@ -1193,7 +1193,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
 
                   {/* Middle Row: Platform Overview Chart + Master Wallet Card */}
                   <div className="grid gap-6 lg:grid-cols-12">
-                    <div className="lg:col-span-8">
+                    <div
+                      onClick={() => selectPage('analytics')}
+                      className="lg:col-span-8 cursor-pointer transition-transform hover:scale-[1.005]"
+                      title="Open Analytics"
+                    >
                       <AreaLineChart
                         title="Platform Overview"
                         seriesA={chartSeries.usersSeries}
@@ -1205,7 +1209,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     </div>
 
                     {/* Featured Master Wallet Card */}
-                    <div className="lg:col-span-4 rounded-2xl bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#A855F7] p-5 text-white shadow-xl shadow-violet-600/20 flex flex-col justify-between">
+                    <div
+                      onClick={() => selectPage('master_wallet')}
+                      className="lg:col-span-4 rounded-2xl bg-gradient-to-br from-[#6D28D9] via-[#7C3AED] to-[#A855F7] p-5 text-white shadow-xl shadow-violet-600/20 flex flex-col justify-between cursor-pointer transition-transform hover:scale-[1.01]"
+                    >
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2">
@@ -1222,7 +1229,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           </p>
                           <button
                             type="button"
-                            onClick={() => selectPage('master_wallet')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              selectPage('master_wallet');
+                            }}
                             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#6D28D9] shadow-sm hover:bg-white/90 cursor-pointer"
                           >
                             View Wallet →
@@ -1234,19 +1244,39 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       </div>
 
                       <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl bg-black/20 p-3 text-center">
-                        <div>
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectPage('master_wallet');
+                          }}
+                          className="rounded-lg p-1 hover:bg-white/10 transition-colors"
+                        >
                           <p className="text-[10px] text-purple-200/80">Available</p>
                           <p className="mt-0.5 text-xs font-extrabold tabular-nums">
                             {formatCompactNaira(data.masterWallet.withdrawableNaira)}
                           </p>
                         </div>
-                        <div>
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setWdFilter('pending');
+                            selectPage('withdrawals');
+                          }}
+                          className="rounded-lg p-1 hover:bg-white/10 transition-colors"
+                        >
                           <p className="text-[10px] text-purple-200/80">Pending</p>
                           <p className="mt-0.5 text-xs font-extrabold tabular-nums">
                             {formatCompactNaira(data.masterWallet.pendingNaira)}
                           </p>
                         </div>
-                        <div>
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTxTypeFilter('fee');
+                            selectPage('transactions');
+                          }}
+                          className="rounded-lg p-1 hover:bg-white/10 transition-colors"
+                        >
                           <p className="text-[10px] text-purple-200/80">Total Fees</p>
                           <p className="mt-0.5 text-xs font-extrabold tabular-nums">
                             {formatCompactNaira(data.totals.platformFeeCoins)}
@@ -1277,7 +1307,14 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           <p className="py-6 text-center text-xs text-[#7B6B91]">No live activities recorded yet.</p>
                         ) : (
                           unifiedTransactions.slice(0, 4).map((t) => (
-                            <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                            <div
+                              key={t.id}
+                              onClick={() => {
+                                setSelectedTxId(t.id);
+                                selectPage('transactions');
+                              }}
+                              className="flex items-center justify-between gap-3 py-2.5 px-2 -mx-2 rounded-xl hover:bg-[#FAF8FE] dark:hover:bg-white/5 cursor-pointer transition-colors"
+                            >
                               <div className="min-w-0">
                                 <p className="truncate text-xs font-bold">{t.user}</p>
                                 <p className="truncate text-[11px] text-[#7B6B91] dark:text-[#9C8AB4]">
@@ -1312,9 +1349,14 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       ) : (
                         <div className="grid grid-cols-3 gap-2.5">
                           {data.feeBreakdown.slice(0, 3).map((src, idx) => (
-                            <div
+                            <button
+                              type="button"
                               key={src.source}
-                              className={`rounded-xl p-3 text-center ${
+                              onClick={() => {
+                                setTxTypeFilter('fee');
+                                selectPage('transactions');
+                              }}
+                              className={`rounded-xl p-3 text-center cursor-pointer transition-transform hover:scale-[1.03] ${
                                 idx === 0
                                   ? 'bg-[#FFF0F7] dark:bg-pink-500/10'
                                   : idx === 1
@@ -1329,7 +1371,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                               <p className="mt-0.5 text-xs font-extrabold tabular-nums text-[#6D28D9] dark:text-purple-300">
                                 {formatNumber(src.coins)} LC
                               </p>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -1341,30 +1383,52 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         <Activity className="h-4 w-4 text-[#7C3AED]" /> Platform Stats
                       </h3>
                       <div className="grid grid-cols-2 gap-2.5">
-                        <div className="rounded-xl bg-[#F5F3FF] p-3 dark:bg-violet-500/10">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserStatusFilter('verified');
+                            selectPage('users');
+                          }}
+                          className="rounded-xl bg-[#F5F3FF] p-3 text-left dark:bg-violet-500/10 hover:scale-[1.03] transition-transform cursor-pointer"
+                        >
                           <p className="text-[10px] font-semibold text-[#6B5A82] dark:text-[#C5B4D9]">Verified</p>
                           <p className="mt-0.5 text-sm font-extrabold tabular-nums">
                             {formatNumber(data.totals.confirmedUsers)}
                           </p>
-                        </div>
-                        <div className="rounded-xl bg-[#ECFDF5] p-3 dark:bg-emerald-500/10">
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTxTypeFilter('funding');
+                            selectPage('transactions');
+                          }}
+                          className="rounded-xl bg-[#ECFDF5] p-3 text-left dark:bg-emerald-500/10 hover:scale-[1.03] transition-transform cursor-pointer"
+                        >
                           <p className="text-[10px] font-semibold text-[#6B5A82] dark:text-[#C5B4D9]">Funding Txns</p>
                           <p className="mt-0.5 text-sm font-extrabold tabular-nums">
                             {formatNumber(data.totals.fundingCount)}
                           </p>
-                        </div>
-                        <div className="rounded-xl bg-[#FFF0F7] p-3 dark:bg-pink-500/10">
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectPage('gifts')}
+                          className="rounded-xl bg-[#FFF0F7] p-3 text-left dark:bg-pink-500/10 hover:scale-[1.03] transition-transform cursor-pointer"
+                        >
                           <p className="text-[10px] font-semibold text-[#6B5A82] dark:text-[#C5B4D9]">Gift Coins</p>
                           <p className="mt-0.5 text-sm font-extrabold tabular-nums">
                             {formatNumber(data.totals.withdrawableGiftCoins)}
                           </p>
-                        </div>
-                        <div className="rounded-xl bg-[#EFF6FF] p-3 dark:bg-sky-500/10">
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectPage('master_wallet')}
+                          className="rounded-xl bg-[#EFF6FF] p-3 text-left dark:bg-sky-500/10 hover:scale-[1.03] transition-transform cursor-pointer"
+                        >
                           <p className="text-[10px] font-semibold text-[#6B5A82] dark:text-[#C5B4D9]">Gateway Fees</p>
                           <p className="mt-0.5 text-sm font-extrabold tabular-nums">
                             {formatNaira(data.totals.gatewayFeeNaira)}
                           </p>
-                        </div>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1398,7 +1462,14 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                           </thead>
                           <tbody className="divide-y divide-[#F4F0FA] dark:divide-white/5">
                             {data.recentUsers.slice(0, 5).map((u, idx) => (
-                              <tr key={u.id} className="hover:bg-[#FAF8FE] dark:hover:bg-white/5">
+                              <tr
+                                key={u.id}
+                                onClick={() => {
+                                  setSelectedUserId(u.id);
+                                  selectPage('users');
+                                }}
+                                className="hover:bg-[#FAF8FE] dark:hover:bg-white/5 cursor-pointer transition-colors"
+                              >
                                 <td className="py-2.5 pr-3 font-semibold">{idx + 1}</td>
                                 <td className="py-2.5 pr-3 font-bold">{u.name}</td>
                                 <td className="py-2.5 pr-3 text-[#6B5A82] dark:text-[#C5B4D9]">{u.email}</td>
@@ -1487,6 +1558,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Registered accounts"
                       icon={Users}
                       tone="pink"
+                      onClick={() => setUserStatusFilter('all')}
                     />
                     <KpiCard
                       label="Verified Users"
@@ -1494,6 +1566,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Email confirmed"
                       icon={UserCheck}
                       tone="emerald"
+                      onClick={() => setUserStatusFilter('verified')}
                     />
                     <KpiCard
                       label="Pending Verification"
@@ -1501,6 +1574,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Awaiting OTP confirmation"
                       icon={Clock}
                       tone="purple"
+                      onClick={() => setUserStatusFilter('unverified')}
                     />
                     <KpiCard
                       label="Total Wallet Balance"
@@ -1508,6 +1582,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel={`${formatNumber(data.totals.walletCoins)} LC total`}
                       icon={Wallet}
                       tone="amber"
+                      onClick={() => selectPage('transactions')}
                     />
                   </div>
 
@@ -1665,6 +1740,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Combined live ledger"
                       icon={ArrowLeftRight}
                       tone="pink"
+                      onClick={() => setTxTypeFilter('all')}
                     />
                     <KpiCard
                       label="Funding Payments"
@@ -1672,6 +1748,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel={`${formatNaira(data.totals.fundedNaira)} settled`}
                       icon={CreditCard}
                       tone="purple"
+                      onClick={() => setTxTypeFilter('funding')}
                     />
                     <KpiCard
                       label="Wallet Movements"
@@ -1679,6 +1756,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Sprays, spends & credits"
                       icon={Wallet}
                       tone="emerald"
+                      onClick={() => setTxTypeFilter('wallet')}
                     />
                     <KpiCard
                       label="Fee Settlements"
@@ -1686,6 +1764,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel={`${formatNaira(data.totals.netProfitNaira)} net profit`}
                       icon={Percent}
                       tone="amber"
+                      onClick={() => setTxTypeFilter('fee')}
                     />
                   </div>
 
@@ -1827,6 +1906,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Total net platform revenue"
                       icon={Wallet}
                       tone="purple"
+                      onClick={() => {
+                        setAnalyticsSeries('revenue');
+                        selectPage('analytics');
+                      }}
                     />
                     <KpiCard
                       label="Available Balance"
@@ -1834,6 +1917,12 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Ready for Super Admin payout"
                       icon={Banknote}
                       tone="emerald"
+                      onClick={() => {
+                        if (data.masterWallet.canRequestWithdrawal) {
+                          setMwFeedback(null);
+                          setMwOpen(true);
+                        }
+                      }}
                     />
                     <KpiCard
                       label="Pending Withdrawals"
@@ -1841,6 +1930,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="In verification / processing"
                       icon={Clock}
                       tone="amber"
+                      onClick={() => {
+                        setWdFilter('pending');
+                        selectPage('withdrawals');
+                      }}
                     />
                     <KpiCard
                       label="Total Fees Collected"
@@ -1848,11 +1941,22 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel={`Gateway fees: ${formatNaira(data.totals.gatewayFeeNaira)}`}
                       icon={Percent}
                       tone="pink"
+                      onClick={() => {
+                        setTxTypeFilter('fee');
+                        selectPage('transactions');
+                      }}
                     />
                   </div>
 
                   <div className="grid gap-6 lg:grid-cols-12">
-                    <div className="lg:col-span-8">
+                    <div
+                      onClick={() => {
+                        setAnalyticsSeries('revenue');
+                        selectPage('analytics');
+                      }}
+                      className="lg:col-span-8 cursor-pointer transition-transform hover:scale-[1.005]"
+                      title="Open Revenue Analytics"
+                    >
                       <AreaLineChart
                         title="Master Wallet Overview"
                         seriesA={chartSeries.feesSeries}
@@ -1862,7 +1966,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         labels={chartSeries.labels}
                       />
                     </div>
-                    <div className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28]">
+                    <div
+                      onClick={() => selectPage('withdrawals')}
+                      className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] cursor-pointer transition-transform hover:scale-[1.01]"
+                      title="View Withdrawals"
+                    >
                       <h3 className="text-sm font-extrabold mb-4">Wallet Breakdown</h3>
                       <DonutChart
                         centerTitle={formatCompactNaira(data.masterWallet.lifetimeEarningsNaira)}
@@ -2003,6 +2111,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="All-time gifts"
                       icon={Gift}
                       tone="pink"
+                      onClick={() => setGiftStatusFilter('all')}
                     />
                     <KpiCard
                       label="Gift Earnings Held"
@@ -2010,6 +2119,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Recipient withdrawable"
                       icon={Coins}
                       tone="purple"
+                      onClick={() => setGiftStatusFilter('claimed')}
                     />
                     <KpiCard
                       label="Reserved for Payouts"
@@ -2017,6 +2127,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="In withdrawal queue"
                       icon={Clock}
                       tone="emerald"
+                      onClick={() => selectPage('withdrawals')}
                     />
                     <KpiCard
                       label="Total Funding Volume"
@@ -2024,6 +2135,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Top-ups powering gifts"
                       icon={Heart}
                       tone="amber"
+                      onClick={() => {
+                        setTxTypeFilter('funding');
+                        selectPage('transactions');
+                      }}
                     />
                   </div>
 
@@ -2041,19 +2156,27 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                             (g) => g.giftName.toLowerCase() === cat.name.toLowerCase(),
                           ).length;
                           return (
-                            <div key={cat.name} className={`rounded-2xl p-4 text-center ${cat.bg}`}>
+                            <button
+                              type="button"
+                              key={cat.name}
+                              onClick={() => setGlobalQuery(globalQuery === cat.name ? '' : cat.name)}
+                              className={`rounded-2xl p-4 text-center cursor-pointer transition-transform hover:scale-[1.03] ${cat.bg}`}
+                            >
                               <div className="text-2xl mb-1">{cat.emoji}</div>
                               <p className="text-xs font-extrabold">{cat.name}</p>
                               <p className="mt-0.5 text-[11px] font-bold text-[#7C3AED] dark:text-purple-300">
                                 From {cat.price} · {sentCount} sent
                               </p>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    <div className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28]">
+                    <div
+                      onClick={() => setGiftStatusFilter(giftStatusFilter === 'claimed' ? 'unclaimed' : 'claimed')}
+                      className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] cursor-pointer transition-transform hover:scale-[1.01]"
+                    >
                       <h3 className="text-sm font-extrabold mb-3">Gift Status Breakdown</h3>
                       <DonutChart
                         centerTitle={formatNumber(data.totals.gifts)}
@@ -2167,6 +2290,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Master Wallet payouts"
                       icon={Banknote}
                       tone="purple"
+                      onClick={() => setWdFilter('all')}
                     />
                     <KpiCard
                       label="Total Paid Out"
@@ -2174,6 +2298,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Settled Master withdrawals"
                       icon={CheckCircle2}
                       tone="emerald"
+                      onClick={() => setWdFilter('paid')}
                     />
                     <KpiCard
                       label="Pending Amount"
@@ -2181,6 +2306,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Awaiting settlement"
                       icon={Clock}
                       tone="amber"
+                      onClick={() => setWdFilter('pending')}
                     />
                     <KpiCard
                       label="User Gift Reserved"
@@ -2188,6 +2314,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Recipient payout reserve"
                       icon={ShieldCheck}
                       tone="pink"
+                      onClick={() => selectPage('gifts')}
                     />
                   </div>
 
@@ -2372,6 +2499,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel={`${formatNumber(data.totals.confirmedUsers)} confirmed`}
                       icon={Users}
                       tone="pink"
+                      onClick={() => selectPage('users')}
                     />
                     <KpiCard
                       label="Total Gifts Sent"
@@ -2379,6 +2507,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Verified live gifts"
                       icon={Gift}
                       tone="purple"
+                      onClick={() => selectPage('gifts')}
                     />
                     <KpiCard
                       label="Net Revenue"
@@ -2386,6 +2515,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="After Paystack fees"
                       icon={Wallet}
                       tone="emerald"
+                      onClick={() => selectPage('master_wallet')}
                     />
                     <KpiCard
                       label="Verification Rate"
@@ -2397,6 +2527,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Verified vs total signups"
                       icon={TrendingUp}
                       tone="amber"
+                      onClick={() => {
+                        setUserStatusFilter('verified');
+                        selectPage('users');
+                      }}
                     />
                   </div>
 
@@ -2427,7 +2561,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                         }
                       />
                     </div>
-                    <div className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28]">
+                    <div
+                      onClick={() => selectPage('master_wallet')}
+                      className="lg:col-span-4 rounded-2xl border border-[#ECE7F6] bg-white p-5 shadow-xs dark:border-white/10 dark:bg-[#170C28] cursor-pointer transition-transform hover:scale-[1.01]"
+                    >
                       <h3 className="text-sm font-extrabold mb-4">Fee Revenue Mix</h3>
                       <DonutChart
                         centerTitle={`${formatNumber(data.totals.platformFeeCoins)} LC`}
@@ -2756,6 +2893,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Session broadcasts"
                       icon={Send}
                       tone="purple"
+                      onClick={() => setNotifTab('all')}
                     />
                     <KpiCard
                       label="Reachable Users"
@@ -2763,6 +2901,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Verified subscribers"
                       icon={Users}
                       tone="emerald"
+                      onClick={() => {
+                        setUserStatusFilter('verified');
+                        selectPage('users');
+                      }}
                     />
                     <KpiCard
                       label="Payment Alerts"
@@ -2770,6 +2912,10 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Live funding events"
                       icon={BellRing}
                       tone="amber"
+                      onClick={() => {
+                        setTxTypeFilter('funding');
+                        selectPage('transactions');
+                      }}
                     />
                     <KpiCard
                       label="System Status"
@@ -2777,6 +2923,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Delivery healthy"
                       icon={CheckCircle2}
                       tone="pink"
+                      onClick={() => selectPage('system_logs')}
                     />
                   </div>
 
@@ -2965,6 +3112,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Live event stream"
                       icon={Activity}
                       tone="pink"
+                      onClick={() => setLogActionFilter('all')}
                     />
                     <KpiCard
                       label="User Signups"
@@ -2972,6 +3120,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Account events"
                       icon={Users}
                       tone="purple"
+                      onClick={() => setLogActionFilter('Registered User')}
                     />
                     <KpiCard
                       label="Payment Events"
@@ -2979,6 +3128,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Paystack settlements"
                       icon={CreditCard}
                       tone="emerald"
+                      onClick={() => setLogActionFilter('Wallet Funding')}
                     />
                     <KpiCard
                       label="Success Rate"
@@ -2986,6 +3136,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                       sublabel="Healthy ledger operations"
                       icon={ShieldCheck}
                       tone="amber"
+                      onClick={() => setLogActionFilter('all')}
                     />
                   </div>
 
