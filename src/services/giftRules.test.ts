@@ -14,6 +14,60 @@ const TEST_BANK_ACCOUNT = {
   accountNumber: '0123456789',
   accountName: 'Test User',
 };
+
+function createTestStoreState() {
+  const state = createInitialStoreState();
+  const sampleGift: any = {
+    id: 'sample',
+    createdAt: '2026-11-16T10:00:00.000Z',
+    checkoutAttemptId: 'chk_sample_test',
+    senderName: 'Tunde',
+    senderEmail: 'tunde@showmelove.ng',
+    recipientName: 'Adaeze',
+    recipientEmail: 'ada@showmelove.ng',
+    promiseText: 'Enjoy your coffee!',
+    emote: 'rose-petals',
+    amountNaira: 5000,
+    platformFeeNaira: 0,
+    recipientEarningsNaira: 5000,
+    hasVoiceNote: false,
+    paymentMode: 'flutterwave_guest',
+    snapshot: state.catalog[0],
+    collectionId: 'evergreen',
+    status: 'unclaimed',
+  };
+  const claimedSeedGift: any = {
+    ...sampleGift,
+    id: 'sml_seed_teddy_03',
+    claimedAt: '2026-11-16T12:00:00.000Z',
+    status: 'claimed',
+  };
+  state.gifts = [sampleGift, claimedSeedGift];
+  state.walletsByEmail = {
+    'ada@showmelove.ng': {
+      loveCoinsBalance: 8000,
+      availableEarningsNaira: 6000,
+      reservedEarningsNaira: 0,
+      coinTransactions: [],
+      earningsTransactions: [],
+    },
+    'tunde@showmelove.ng': {
+      loveCoinsBalance: 15000,
+      availableEarningsNaira: 2000,
+      reservedEarningsNaira: 0,
+      coinTransactions: [],
+      earningsTransactions: [],
+    },
+    'pbona717@gmail.com': {
+      loveCoinsBalance: 500000,
+      availableEarningsNaira: 0,
+      reservedEarningsNaira: 0,
+      coinTransactions: [],
+      earningsTransactions: [],
+    },
+  };
+  return state;
+}
 import {
   buyLoveCoins,
   claimGiftIdempotent,
@@ -119,7 +173,7 @@ test('unavailable gifts are rejected cleanly at checkout', () => {
 });
 
 test('claiming verifies recipient email, handles wrong recipient, and prevents double credit', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const beforeEarnings = initial.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira;
   const sampleGiftRewards = initial.gifts.find((g) => g.id === 'sample')!.recipientEarningsNaira;
   assert.equal(sampleGiftRewards, 5000); // 5,000 coins with 0% direct-gift fee = ₦5,000
@@ -165,7 +219,7 @@ test('claiming verifies recipient email, handles wrong recipient, and prevents d
 });
 
 test('withdrawal calculates net summary, reserves funds, clears on completion, and refunds on failure', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const email = 'ada@showmelove.ng';
   const startAvailable = initial.walletsByEmail[email].availableEarningsNaira; // 6000
 
@@ -226,7 +280,7 @@ test('withdrawal calculates net summary, reserves funds, clears on completion, a
 });
 
 test('signed-in sender can buy Love Coins and spend coin balance', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const topup = buyLoveCoins(
     initial,
     'tunde@showmelove.ng',
@@ -264,7 +318,7 @@ test('signed-in sender can buy Love Coins and spend coin balance', () => {
 });
 
 test('sent gift status transitions from Unclaimed to Revealed to Claimed and filters by viewer', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
 
   const sampleGift = initial.gifts.find((g) => g.id === 'sample')!;
   const claimedSeedGift = initial.gifts.find((g) => g.id === 'sml_seed_teddy_03')!;
@@ -379,7 +433,7 @@ test('settleLoveCoinSpray reduces sender balance and settles fees even with empt
 });
 
 test('security: anti-self-gifting blocks sending a gift to oneself and blocks sender from claiming own gift', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const userEmail = 'tunde@showmelove.ng';
 
   // 1. Sending gift where senderEmail === recipientEmail is rejected
@@ -432,7 +486,7 @@ test('security: anti-self-gifting blocks sending a gift to oneself and blocks se
 });
 
 test('security: withdrawal enforces 10-digit NUBAN, blocks sender account wash, and tags high value for review', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const recipient = 'ada@showmelove.ng';
 
   // 1. Invalid NUBAN length rejection

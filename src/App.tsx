@@ -281,7 +281,7 @@ function ShowmeloveShell() {
     void supabase.auth.getSession().then(({ data }: { data: any }) => {
       setHasLiveSession(Boolean(data.session));
       setAuthChecked(true);
-      if (data.session?.user?.id) {
+      if (data.session?.user?.id && supabase) {
         void getAdminRoleForUser(supabase, data.session.user.id)
           .then(setAdminRole)
           .finally(() => setAdminRoleChecked(true));
@@ -299,7 +299,7 @@ function ShowmeloveShell() {
     const { data } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
       setHasLiveSession(Boolean(session));
       setAuthChecked(true);
-      if (session?.user?.id) {
+      if (session?.user?.id && supabase) {
         setAdminRoleChecked(false);
         void getAdminRoleForUser(supabase, session.user.id)
           .then(setAdminRole)
@@ -353,7 +353,7 @@ function ShowmeloveShell() {
 
   // The app opens on the normal sign-up/sign-in screen. Gift reveal links remain public
   // so a recipient can open a link without creating an account first.
-  const isProtectedRoute = route.page !== 'reveal' && route.page !== 'payment-verify';
+  const isProtectedRoute = (route as AppRoute).page !== 'reveal' && (route as AppRoute).page !== 'payment-verify';
 
   if (route.page === 'admin' && !isAuthorizedAdmin) {
     if (hasLiveSession && !adminRoleChecked) {
