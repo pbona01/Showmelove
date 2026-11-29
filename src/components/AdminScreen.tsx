@@ -534,6 +534,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const [error, setError] = useState('');
   const [page, setPage] = useState<AdminPage>('dashboard');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
 
   // Page-specific filter & inspector states
@@ -1007,17 +1008,27 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
 
       {/* Bottom Admin Profile & Logout */}
       <div className="border-t border-white/10 p-4 space-y-3">
-        <div className="flex items-center gap-3 px-1">
+        <button
+          type="button"
+          onClick={() => {
+            setSettingsTab('security');
+            selectPage('settings');
+          }}
+          className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/10 cursor-pointer"
+        >
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#8B5CF6] text-xs font-extrabold text-white">
-            SA
+            {(data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
           </div>
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-white flex items-center gap-1">
-              Super Admin <CheckCircle2 className="h-3.5 w-3.5 text-violet-400" />
+              {data?.masterWallet.canRequestWithdrawal ? 'Master Admin' : 'Admin'}{' '}
+              <CheckCircle2 className="h-3.5 w-3.5 text-violet-400" />
             </p>
-            <p className="truncate text-[11px] text-purple-200/70">Administrator</p>
+            <p className="truncate text-[11px] text-purple-200/70">
+              {data?.currentAdmin?.email || 'Administrator'}
+            </p>
           </div>
-        </div>
+        </button>
         <button
           type="button"
           onClick={onLock}
@@ -1107,14 +1118,92 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
               >
                 {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
-              <div className="hidden sm:flex items-center gap-2 rounded-full border border-[#E6DDF5] bg-white px-3 py-1 dark:border-white/15 dark:bg-white/5">
-                <div className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-[10px] font-extrabold text-white">
-                  SA
-                </div>
-                <div className="text-left leading-tight">
-                  <p className="text-[11px] font-extrabold">Super Admin</p>
-                  <p className="text-[9px] text-[#7B6B91] dark:text-[#9C8AB4]">Verified Live</p>
-                </div>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  className="flex items-center gap-2 rounded-full border border-[#E6DDF5] bg-white p-1 sm:px-3 sm:py-1 hover:bg-[#FAF8FE] dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
+                  aria-label="Open admin profile menu"
+                >
+                  <div className="grid h-7 w-7 sm:h-6 sm:w-6 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-[10px] font-extrabold text-white">
+                    {(data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
+                  </div>
+                  <div className="hidden sm:block text-left leading-tight">
+                    <p className="text-[11px] font-extrabold">
+                      {data?.masterWallet.canRequestWithdrawal ? 'Master Admin' : 'Admin'}
+                    </p>
+                    <p className="text-[9px] text-[#7B6B91] dark:text-[#9C8AB4] max-w-[120px] truncate">
+                      {data?.currentAdmin?.email || 'Verified Live'}
+                    </p>
+                  </div>
+                </button>
+
+                {profileMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setProfileMenuOpen(false)} />
+                    <div className="absolute right-0 mt-2 z-50 w-60 rounded-2xl border border-[#ECE7F6] bg-white p-2 shadow-xl dark:border-white/15 dark:bg-[#170C28] text-xs">
+                      <div className="border-b border-[#F1ECF9] px-3 py-2.5 dark:border-white/10">
+                        <p className="font-extrabold text-[#1A102B] dark:text-white truncate">
+                          {data?.currentAdmin?.email || 'Admin Account'}
+                        </p>
+                        <p className="mt-0.5 text-[10px] font-bold text-[#7C3AED] dark:text-purple-300">
+                          {data?.masterWallet.canRequestWithdrawal
+                            ? 'Master Admin · Master Wallet Owner'
+                            : humanize(data?.currentAdmin?.role || 'admin')}
+                        </p>
+                      </div>
+                      <div className="py-1 space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsTab('security');
+                            selectPage('settings');
+                            setProfileMenuOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-[#3C2D54] hover:bg-[#F5F3FF] dark:text-purple-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-[#7C3AED]" />
+                          Account &amp; Admin Roles
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectPage('master_wallet');
+                            setProfileMenuOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-[#3C2D54] hover:bg-[#F5F3FF] dark:text-purple-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          <Wallet className="h-4 w-4 text-[#7C3AED]" />
+                          Master Wallet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectPage('system_logs');
+                            setProfileMenuOpen(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-[#3C2D54] hover:bg-[#F5F3FF] dark:text-purple-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          <ClipboardList className="h-4 w-4 text-[#7C3AED]" />
+                          System Logs
+                        </button>
+                      </div>
+                      <div className="border-t border-[#F1ECF9] pt-1 dark:border-white/10">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            if (onLock) onLock();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-bold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          <LogOut className="h-4 w-4" />
+                          Sign Out
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>

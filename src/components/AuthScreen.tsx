@@ -51,6 +51,38 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
 
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+
+  // Live debounced username availability check during Sign Up
+  useEffect(() => {
+    if (mode !== 'sign_up') {
+      setUsernameStatus('idle');
+      return;
+    }
+    const clean = signUpUsername.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(clean)) {
+      setUsernameStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = setTimeout(() => {
+      fetch(`/api/auth/check-username?username=${encodeURIComponent(clean)}`)
+        .then((r) => r.json())
+        .then((res) => {
+          if (!cancelled && typeof res?.available === 'boolean') {
+            setUsernameStatus(res.available ? 'available' : 'taken');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setUsernameStatus('idle');
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [signUpUsername, mode]);
 
   // Countdown timer for code resend cooldown
   useEffect(() => {
@@ -172,14 +204,30 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
       setMessage('Enter a valid email address.');
       return;
     }
-    if (!password || password.length < 6) {
+    if (!password || password.length < 8 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
       setStatus('error');
-      setMessage('Password must be at least 6 characters long.');
+      setMessage('Password must be at least 8 characters and include both letters and numbers.');
       return;
     }
 
     setStatus('loading');
     setMessage('');
+
+    // Verify username is not already taken before creating account
+    try {
+      const checkRes = await fetch(`/api/auth/check-username?username=${encodeURIComponent(cleanUsername.toLowerCase())}`);
+      if (checkRes.ok) {
+        const checkData = (await checkRes.json()) as { available?: boolean };
+        if (checkData.available === false) {
+          setUsernameStatus('taken');
+          setStatus('error');
+          setMessage(`The username @${cleanUsername} is already taken. Please use another one.`);
+          return;
+        }
+      }
+    } catch {
+      // Database unique constraint still enforces this server-side
+    }
 
     const targetEmail = signUpEmail.trim().toLowerCase();
 
@@ -199,21 +247,11 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
       setStatus('error');
       const copy = error.message.toLowerCase();
       setMessage(
-        copy.includes('duplicate') || copy.includes('database')
-          ? 'That email address or username is already in use. Try another one.'
+        copy.includes('duplicate') || copy.includes('database') || copy.includes('unique')
+          ? 'That username or email is already in use. Please use another one.'
           : error.message,
       );
       return;
-    }
-
-    // Save username-to-email mapping locally
-    try {
-      const rawMap = localStorage.getItem('showmelove_user_map');
-      const map = rawMap ? JSON.parse(rawMap) : {};
-      map[cleanUsername.toLowerCase()] = targetEmail;
-      localStorage.setItem('showmelove_user_map', JSON.stringify(map));
-    } catch {
-      // Ignore storage error
     }
 
     if (data.session) {
@@ -348,9 +386,9 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
   const handleSetNewPassword = async () => {
     if (!supabase) return;
 
-    if (!newPassword || newPassword.length < 6) {
+    if (!newPassword || newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
       setStatus('error');
-      setMessage('Password must be at least 6 characters long.');
+      setMessage('Password must be at least 8 characters and include both letters and numbers.');
       return;
     }
 
@@ -575,17 +613,32 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
             {/* 2. SIGN UP VIEW */}
             {mode === 'sign_up' && (
               <>
-                <InputField
-                  id="sign-up-username"
-                  label="Choose a Username"
-                  type="text"
-                  autoComplete="username"
-                  required
-                  value={signUpUsername}
-                  onChange={(e) => setSignUpUsername(e.target.value.replace(/[^a-zA-Z0-9_@]/g, ''))}
-                  placeholder="e.g. pbona"
-                  hint="Letters, numbers, and underscores (3-20 characters)"
-                />
+                <div className="space-y-1">
+                  <InputField
+                    id="sign-up-username"
+                    label="Choose a Username"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    value={signUpUsername}
+                    onChange={(e) => setSignUpUsername(e.target.value.replace(/[^a-zA-Z0-9_@]/g, ''))}
+                    placeholder="e.g. pbona"
+                    hint="Letters, numbers, and underscores (3-20 characters)"
+                  />
+                  {usernameStatus === 'checking' && (
+                    <p className="text-xs text-[var(--text-secondary)]">Checking username availability…</p>
+                  )}
+                  {usernameStatus === 'available' && (
+                    <p className="text-xs font-semibold text-emerald-500">
+                      ✓ @{signUpUsername.trim().replace(/^@/, '')} is available
+                    </p>
+                  )}
+                  {usernameStatus === 'taken' && (
+                    <p className="text-xs font-semibold text-rose-500">
+                      ✕ @{signUpUsername.trim().replace(/^@/, '')} is already taken. Please use another one.
+                    </p>
+                  )}
+                </div>
 
                 <InputField
                   id="sign-up-name"
@@ -622,7 +675,7 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 6 characters"
+                      placeholder="Minimum 8 characters (letters + numbers)"
                       className="w-full min-h-[46px] px-4 pr-11 py-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-raised)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:outline-none focus:ring-2 focus:ring-[#E10B5C]/30 focus:border-[#E10B5C] transition-colors"
                     />
                     <button
@@ -634,7 +687,7 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)]">Must be at least 6 characters</p>
+                  <p className="text-xs text-[var(--text-secondary)]">Must be at least 8 characters with letters and numbers</p>
                 </div>
               </>
             )}
