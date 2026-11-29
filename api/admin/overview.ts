@@ -52,20 +52,22 @@ export default async function handler(req: any, res: any) {
       return json(res, 403, { error: 'This account is not authorised for the admin workspace.' });
     }
 
-    const [authUsers, wallets, successfulPayments, allFees, walletTransactions, gifts, masterWithdrawals, masterSettings] = await Promise.all([
+    const [authUsers, wallets, successfulPayments, allFees, walletTransactions, gifts, masterWithdrawals, masterSettings, auditLogs] = await Promise.all([
       request(`${base}/auth/v1/admin/users?page=1&per_page=1000`, adminHeaders) as Promise<{ users?: Array<any> }>,
       request(`${base}/rest/v1/wallets?select=user_id,love_coins_balance,withdrawable_gift_coins_balance,reserved_withdrawable_gift_coins_balance,updated_at`, adminHeaders) as Promise<Array<any>>,
       requestAll(`${base}/rest/v1/payment_events?status=eq.succeeded&select=reference,user_id,amount_naira,credited_coins,fee_coins,gateway_fee_naira,settled_at,created_at&order=settled_at.desc`, adminHeaders) as Promise<Array<any>>,
       requestAll(`${base}/rest/v1/platform_fee_transactions?select=id,source,category,reference,coins,gross_fee_coins,gateway_fee_naira,net_profit_naira,created_at&order=created_at.desc`, adminHeaders) as Promise<Array<any>>,
       request(`${base}/rest/v1/wallet_transactions?select=id,user_id,kind,coins_delta,reference,created_at&order=created_at.desc&limit=30`, adminHeaders).catch(() => []) as Promise<Array<any>>,
-      request(`${base}/rest/v1/gifts?select=id`, adminHeaders).catch(() => []) as Promise<Array<{ id: string }>>,
-      request(`${base}/rest/v1/master_wallet_withdrawals?select=id,amount_naira,status,created_at&order=created_at.desc&limit=10`, adminHeaders).catch(() => []) as Promise<Array<any>>,
+      request(`${base}/rest/v1/gifts?select=id,sender_name,recipient_name,amount_naira,platform_fee_naira,snapshot,claimed_at,created_at&order=created_at.desc&limit=100`, adminHeaders).catch(() => []) as Promise<Array<any>>,
+      request(`${base}/rest/v1/master_wallet_withdrawals?select=id,amount_naira,status,created_at&order=created_at.desc&limit=20`, adminHeaders).catch(() => []) as Promise<Array<any>>,
       request(`${base}/rest/v1/master_wallet_settings?singleton=eq.true&select=authorized_super_admin_id`, adminHeaders).catch(() => []) as Promise<Array<any>>,
+      request(`${base}/rest/v1/admin_audit_logs?select=id,actor_id,action,details,created_at&order=created_at.desc&limit=30`, adminHeaders).catch(() => []) as Promise<Array<any>>,
     ]);
 
     const users = authUsers.users || [];
     const emailById = new Map(users.map((item: any) => [item.id, String(item.email || '')]));
     const nameById = new Map(users.map((item: any) => [item.id, String(item.user_metadata?.display_name || item.user_metadata?.full_name || item.user_metadata?.username || item.email || 'Unnamed user')]));
+    const walletByUserId = new Map(wallets.map((w: any) => [w.user_id, w]));
     const paidMasterWithdrawals = masterWithdrawals
       .filter((item: any) => item.status === 'paid')
       .reduce((sum: number, item: any) => sum + number(item.amount_naira), 0);
@@ -107,15 +109,38 @@ export default async function handler(req: any, res: any) {
       },
       recentUsers: users
         .sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at)))
-        .slice(0, 12)
-        .map((item: any) => ({
-          id: item.id,
-          email: item.email || '',
-          name: item.user_metadata?.display_name || item.user_metadata?.full_name || item.user_metadata?.username || item.email || 'Unnamed user',
-          createdAt: item.created_at,
-          confirmedAt: item.email_confirmed_at || null,
-          lastSignInAt: item.last_sign_in_at || null,
-        })),
+        .slice(0, 50)
+        .map((item: any) => {
+          const w = walletByUserId.get(item.id);
+          return {
+            id: item.id,
+            email: item.email || '',
+            name: item.user_metadata?.display_name || item.user_metadata?.full_name || item.user_metadata?.username || item.email || 'Unnamed user',
+            username: item.user_metadata?.username || '',
+            walletBalanceCoins: number(w?.love_coins_balance),
+            withdrawableCoins: number(w?.withdrawable_gift_coins_balance),
+            createdAt: item.created_at,
+            confirmedAt: item.email_confirmed_at || null,
+            lastSignInAt: item.last_sign_in_at || null,
+          };
+        }),
+      recentGifts: gifts.slice(0, 25).map((g: any) => ({
+        id: g.id,
+        giftName: String(g.snapshot?.name || 'Love Gift'),
+        senderName: String(g.sender_name || 'Guest'),
+        recipientName: String(g.recipient_name || 'Recipient'),
+        amountNaira: number(g.amount_naira),
+        feeNaira: number(g.platform_fee_naira),
+        claimedAt: g.claimed_at || null,
+        createdAt: g.created_at || null,
+      })),
+      recentAuditLogs: auditLogs.map((l: any) => ({
+        id: l.id,
+        actor: nameById.get(l.actor_id) || emailById.get(l.actor_id) || 'Super Admin',
+        action: String(l.action || 'EVENT'),
+        details: typeof l.details === 'string' ? l.details : JSON.stringify(l.details || {}),
+        createdAt: l.created_at || null,
+      })),
       recentPayments: successfulPayments.slice(0, 20).map((item) => ({
         reference: item.reference,
         email: emailById.get(item.user_id) || '',
