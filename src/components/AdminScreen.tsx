@@ -51,6 +51,8 @@ export interface AdminOverview {
     id: string;
     email: string;
     role: 'admin' | 'super_admin';
+    name?: string;
+    avatarUrl?: string;
   };
   totals: {
     users: number;
@@ -535,6 +537,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const [page, setPage] = useState<AdminPage>('dashboard');
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [adminProfileOpen, setAdminProfileOpen] = useState(false);
+  const [adminDisplayName, setAdminDisplayName] = useState('');
+  const [adminAvatarUrl, setAdminAvatarUrl] = useState('');
+  const [adminProfileError, setAdminProfileError] = useState('');
+  const [adminProfileSaving, setAdminProfileSaving] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
 
   // Page-specific filter & inspector states
@@ -635,6 +642,47 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  const openAdminProfile = () => {
+    setAdminDisplayName(data?.currentAdmin?.name || '');
+    setAdminAvatarUrl(data?.currentAdmin?.avatarUrl || '');
+    setAdminProfileError('');
+    setProfileMenuOpen(false);
+    setAdminProfileOpen(true);
+  };
+
+  const saveAdminProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = adminDisplayName.trim();
+    const avatarUrl = adminAvatarUrl.trim();
+    if (!name) {
+      setAdminProfileError('Enter the name you want shown in the admin workspace.');
+      return;
+    }
+    if (!supabase) {
+      setAdminProfileError('Profile editing is unavailable until Supabase is connected.');
+      return;
+    }
+    setAdminProfileSaving(true);
+    setAdminProfileError('');
+    const { error: updateError } = await supabase.auth.updateUser({
+      data: {
+        display_name: name,
+        full_name: name,
+        ...(avatarUrl ? { avatar_url: avatarUrl } : { avatar_url: null }),
+      },
+    });
+    setAdminProfileSaving(false);
+    if (updateError) {
+      setAdminProfileError(updateError.message);
+      return;
+    }
+    setData((current) => current
+      ? { ...current, currentAdmin: current.currentAdmin ? { ...current.currentAdmin, name, avatarUrl } : current.currentAdmin }
+      : current);
+    setAdminProfileOpen(false);
+    void loadOverview();
+  };
 
   // Auto-resolve Master Wallet NUBAN when 10 digits are entered
   useEffect(() => {
@@ -1010,14 +1058,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
       <div className="border-t border-white/10 p-4 space-y-3">
         <button
           type="button"
-          onClick={() => {
-            setSettingsTab('security');
-            selectPage('settings');
-          }}
+          onClick={openAdminProfile}
           className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/10 cursor-pointer"
         >
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#8B5CF6] text-xs font-extrabold text-white">
-            {(data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
+          <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#EC4899] to-[#8B5CF6] text-xs font-extrabold text-white">
+            {data?.currentAdmin?.avatarUrl ? <img src={data.currentAdmin.avatarUrl} alt="" className="h-full w-full object-cover" /> : (data?.currentAdmin?.name?.[0] || data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
           </div>
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-white flex items-center gap-1">
@@ -1025,7 +1070,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
               <CheckCircle2 className="h-3.5 w-3.5 text-violet-400" />
             </p>
             <p className="truncate text-[11px] text-purple-200/70">
-              {data?.currentAdmin?.email || 'Administrator'}
+              {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Administrator'}
             </p>
           </div>
         </button>
@@ -1124,15 +1169,15 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                 className="flex items-center gap-2 rounded-full border border-[#E6DDF5] bg-white p-1 sm:px-3 sm:py-1 hover:bg-[#FAF8FE] dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/10 cursor-pointer transition-colors"
                 aria-label="Open admin profile"
               >
-                <div className="grid h-7 w-7 sm:h-6 sm:w-6 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-[10px] font-extrabold text-white">
-                  {(data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
+                <div className="grid h-7 w-7 sm:h-6 sm:w-6 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-[10px] font-extrabold text-white">
+                  {data?.currentAdmin?.avatarUrl ? <img src={data.currentAdmin.avatarUrl} alt="" className="h-full w-full object-cover" /> : (data?.currentAdmin?.name?.[0] || data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
                 </div>
                 <div className="hidden sm:block text-left leading-tight">
                   <p className="text-[11px] font-extrabold">
                     {data?.masterWallet.canRequestWithdrawal ? 'Master Admin' : 'Admin'}
                   </p>
                   <p className="text-[9px] text-[#7B6B91] dark:text-[#9C8AB4] max-w-[120px] truncate">
-                    {data?.currentAdmin?.email || 'Verified Live'}
+                    {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Verified Live'}
                   </p>
                 </div>
               </button>
@@ -3367,12 +3412,12 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
           >
             <div className="flex items-center justify-between border-b border-[#F1ECF9] pb-2.5 px-2 dark:border-white/10">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-xs font-extrabold text-white">
-                  {(data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
+                <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-xs font-extrabold text-white">
+                  {data?.currentAdmin?.avatarUrl ? <img src={data.currentAdmin.avatarUrl} alt="" className="h-full w-full object-cover" /> : (data?.currentAdmin?.name?.[0] || data?.currentAdmin?.email?.[0] || 'A').toUpperCase()}
                 </div>
                 <div className="min-w-0">
                   <p className="font-extrabold text-[#1A102B] dark:text-white truncate">
-                    {data?.currentAdmin?.email || 'Admin Account'}
+                    {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Admin Account'}
                   </p>
                   <p className="text-[10px] font-bold text-[#7C3AED] dark:text-purple-300">
                     {data?.masterWallet.canRequestWithdrawal
@@ -3391,6 +3436,14 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
             </div>
 
             <div className="space-y-1">
+              <button
+                type="button"
+                onClick={openAdminProfile}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-semibold text-[#3C2D54] hover:bg-[#F5F3FF] dark:text-purple-100 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <UserCheck className="h-4 w-4 text-[#7C3AED]" />
+                Edit admin profile
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -3452,6 +3505,43 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {adminProfileOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Edit admin profile">
+          <form onSubmit={saveAdminProfile} className="w-full max-w-md rounded-3xl border border-[#ECE7F6] bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-[#170C28] space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold">Edit admin profile</h2>
+                <p className="mt-1 text-xs text-[#7B6B91] dark:text-[#C5B4D9]">This changes how your name and photo appear in the admin workspace.</p>
+              </div>
+              <button type="button" onClick={() => setAdminProfileOpen(false)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4F0FA] text-[#5E4B75] dark:bg-white/10 dark:text-white cursor-pointer" aria-label="Close">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#EC4899] to-[#7C3AED] text-lg font-extrabold text-white">
+                {adminAvatarUrl ? <img src={adminAvatarUrl} alt="Profile preview" className="h-full w-full object-cover" /> : (adminDisplayName[0] || 'A').toUpperCase()}
+              </div>
+              <p className="text-xs text-[#7B6B91] dark:text-[#C5B4D9]">Paste a direct image link below to use it as your profile picture.</p>
+            </div>
+
+            <label className="block space-y-1.5 text-xs font-bold">
+              <span>Admin display name</span>
+              <input value={adminDisplayName} onChange={(event) => setAdminDisplayName(event.target.value)} maxLength={80} className="w-full rounded-xl border border-[#E6DDF5] bg-[#FCFBFE] px-3 py-2.5 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-pink-500/20 dark:border-white/15 dark:bg-white/5" placeholder="Your name" />
+            </label>
+            <label className="block space-y-1.5 text-xs font-bold">
+              <span>Profile picture link <span className="font-normal text-[#7B6B91]">(optional)</span></span>
+              <input value={adminAvatarUrl} onChange={(event) => setAdminAvatarUrl(event.target.value)} type="url" className="w-full rounded-xl border border-[#E6DDF5] bg-[#FCFBFE] px-3 py-2.5 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-pink-500/20 dark:border-white/15 dark:bg-white/5" placeholder="https://..." />
+            </label>
+            {adminProfileError && <p className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-300">{adminProfileError}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAdminProfileOpen(false)} className="rounded-xl px-4 py-2.5 text-xs font-bold text-[#5E4B75] hover:bg-[#F4F0FA] dark:text-purple-200 dark:hover:bg-white/10 cursor-pointer">Cancel</button>
+              <button type="submit" disabled={adminProfileSaving} className="rounded-xl bg-gradient-to-r from-[#EC4899] to-[#9D174D] px-4 py-2.5 text-xs font-extrabold text-white shadow-lg disabled:opacity-60 cursor-pointer">{adminProfileSaving ? 'Saving…' : 'Save profile'}</button>
+            </div>
+          </form>
         </div>
       )}
 

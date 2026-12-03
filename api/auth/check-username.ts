@@ -17,27 +17,41 @@ export default async function handler(req: any, res: any) {
     const base = process.env.SUPABASE_URL?.trim().replace(/\/$/, '');
     const secret = process.env.SUPABASE_SECRET_KEY?.trim();
     if (!base || !secret) {
-      // Fallback gracefully if server keys aren't configured locally
-      return json(res, 200, { available: true });
+      return json(res, 503, { available: false, error: 'Username availability is temporarily unavailable.' });
     }
 
-    const response = await fetch(
-      `${base}/rest/v1/profiles?username=eq.${encodeURIComponent(rawUsername)}&select=id&limit=1`,
-      {
-        headers: {
-          apikey: secret,
-          Authorization: `Bearer ${secret}`,
-        },
-      },
+    const headers = { apikey: secret, Authorization: `Bearer ${secret}` };
+    // Supabase Auth is the source of truth for accounts created by this app.
+    // The legacy profiles table is checked too, so an old Clerk-era username
+    // can never be claimed by a new Supabase account.
+    const profileResponse = await fetch(
+      `${base}/rest/v1/profiles?username=ilike.${encodeURIComponent(rawUsername)}&select=id&limit=1`,
+      { headers },
     );
-
-    if (!response.ok) {
-      return json(res, 200, { available: true });
+    if (!profileResponse.ok) {
+      return json(res, 503, { available: false, error: 'Username availability is temporarily unavailable.' });
+    }
+    const profileRows = (await profileResponse.json()) as Array<{ id: string }>;
+    let existsInAuth = false;
+    // Do not silently stop after the first thousand accounts. A name taken by
+    // any account must be rejected, no matter when that account signed up.
+    for (let page = 1; ; page += 1) {
+      const authResponse = await fetch(`${base}/auth/v1/admin/users?page=${page}&per_page=1000`, { headers });
+      if (!authResponse.ok) {
+        return json(res, 503, { available: false, error: 'Username availability is temporarily unavailable.' });
+      }
+      const authData = (await authResponse.json()) as { users?: Array<{ user_metadata?: { username?: string } }> };
+      const users = authData.users || [];
+      if (users.some((user) => String(user.user_metadata?.username || '').trim().toLowerCase() === rawUsername)) {
+        existsInAuth = true;
+        break;
+      }
+      if (users.length < 1000) break;
     }
 
-    const rows = (await response.json()) as Array<{ id: string }>;
-    return json(res, 200, { available: rows.length === 0 });
+    return json(res, 200, { available: !existsInAuth && profileRows.length === 0 });
   } catch {
-    return json(res, 200, { available: true });
+    // Never allow account creation when the check could not be completed.
+    return json(res, 503, { available: false, error: 'Username availability is temporarily unavailable.' });
   }
 }

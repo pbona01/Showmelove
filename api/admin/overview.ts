@@ -45,7 +45,7 @@ export default async function handler(req: any, res: any) {
       headers: { apikey: publishable, Authorization: `Bearer ${token}` },
     });
     if (!userResponse.ok) return json(res, 401, { error: 'Your session has expired. Sign in again.' });
-    const user = (await userResponse.json()) as { id: string; email?: string };
+    const user = (await userResponse.json()) as { id: string; email?: string; user_metadata?: Record<string, unknown> };
 
     const adminHeaders = { apikey: secret, Authorization: `Bearer ${secret}` };
     const roles = (await request(
@@ -150,6 +150,8 @@ export default async function handler(req: any, res: any) {
         id: user.id,
         email: user.email || emailById.get(user.id) || '',
         role: roles[0].role as 'admin' | 'super_admin',
+        name: String(user.user_metadata?.display_name || user.user_metadata?.full_name || user.user_metadata?.username || user.email || 'Administrator'),
+        avatarUrl: String(user.user_metadata?.avatar_url || user.user_metadata?.picture || ''),
       },
       totals: {
         users: users.length,

@@ -68,14 +68,16 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
     setUsernameStatus('checking');
     const timer = setTimeout(() => {
       fetch(`/api/auth/check-username?username=${encodeURIComponent(clean)}`)
-        .then((r) => r.json())
+        .then(async (r) => ({ ok: r.ok, body: await r.json() }))
         .then((res) => {
-          if (!cancelled && typeof res?.available === 'boolean') {
-            setUsernameStatus(res.available ? 'available' : 'taken');
+          if (!cancelled) {
+            // Fail closed: do not reassure a user that a username is free if
+            // the server could not verify it.
+            setUsernameStatus(res.ok && res.body?.available === true ? 'available' : 'taken');
           }
         })
         .catch(() => {
-          if (!cancelled) setUsernameStatus('idle');
+          if (!cancelled) setUsernameStatus('taken');
         });
     }, 350);
     return () => {
@@ -216,17 +218,22 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
     // Verify username is not already taken before creating account
     try {
       const checkRes = await fetch(`/api/auth/check-username?username=${encodeURIComponent(cleanUsername.toLowerCase())}`);
-      if (checkRes.ok) {
-        const checkData = (await checkRes.json()) as { available?: boolean };
-        if (checkData.available === false) {
-          setUsernameStatus('taken');
-          setStatus('error');
-          setMessage(`The username @${cleanUsername} is already taken. Please use another one.`);
-          return;
-        }
+      const checkData = (await checkRes.json()) as { available?: boolean; error?: string };
+      if (!checkRes.ok) {
+        setStatus('error');
+        setMessage(checkData.error || 'We could not verify that username. Please try again in a moment.');
+        return;
+      }
+      if (checkData.available !== true) {
+        setUsernameStatus('taken');
+        setStatus('error');
+        setMessage(`The username @${cleanUsername} is already taken. Please use another one.`);
+        return;
       }
     } catch {
-      // Database unique constraint still enforces this server-side
+      setStatus('error');
+      setMessage('We could not verify that username. Please try again in a moment.');
+      return;
     }
 
     const targetEmail = signUpEmail.trim().toLowerCase();
