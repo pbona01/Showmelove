@@ -28,10 +28,13 @@ export default async function handler(req: any, res: any) {
       `${base}/rest/v1/profiles?username=ilike.${encodeURIComponent(rawUsername)}&select=id&limit=1`,
       { headers },
     );
-    if (!profileResponse.ok) {
+    // Some live projects use Supabase Auth without the old profiles table.
+    if (!profileResponse.ok && profileResponse.status !== 404) {
       return json(res, 503, { available: false, error: 'Username availability is temporarily unavailable.' });
     }
-    const profileRows = (await profileResponse.json()) as Array<{ id: string }>;
+    const profileRows = profileResponse.ok
+      ? (await profileResponse.json()) as Array<{ id: string }>
+      : [];
     let existsInAuth = false;
     // Do not silently stop after the first thousand accounts. A name taken by
     // any account must be rejected, no matter when that account signed up.
