@@ -151,6 +151,7 @@ export default async function handler(req: any, res: any) {
         email: user.email || emailById.get(user.id) || '',
         role: roles[0].role as 'admin' | 'super_admin',
         name: String(user.user_metadata?.display_name || user.user_metadata?.full_name || user.user_metadata?.username || user.email || 'Administrator'),
+        username: String(user.user_metadata?.username || ''),
         avatarUrl: String(user.user_metadata?.avatar_url || user.user_metadata?.picture || ''),
       },
       totals: {

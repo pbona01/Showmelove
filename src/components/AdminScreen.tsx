@@ -52,6 +52,7 @@ export interface AdminOverview {
     email: string;
     role: 'admin' | 'super_admin';
     name?: string;
+    username?: string;
     avatarUrl?: string;
   };
   totals: {
@@ -539,6 +540,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [adminProfileOpen, setAdminProfileOpen] = useState(false);
   const [adminDisplayName, setAdminDisplayName] = useState('');
+  const [adminUsername, setAdminUsername] = useState('');
   const [adminAvatarUrl, setAdminAvatarUrl] = useState('');
   const [adminProfileError, setAdminProfileError] = useState('');
   const [adminProfileSaving, setAdminProfileSaving] = useState(false);
@@ -645,6 +647,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
 
   const openAdminProfile = () => {
     setAdminDisplayName(data?.currentAdmin?.name || '');
+    setAdminUsername(data?.currentAdmin?.username || '');
     setAdminAvatarUrl(data?.currentAdmin?.avatarUrl || '');
     setAdminProfileError('');
     setProfileMenuOpen(false);
@@ -654,9 +657,14 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
   const saveAdminProfile = async (event: React.FormEvent) => {
     event.preventDefault();
     const name = adminDisplayName.trim();
+    const username = adminUsername.trim().replace(/^@/, '').toLowerCase();
     const avatarUrl = adminAvatarUrl.trim();
     if (!name) {
       setAdminProfileError('Enter the name you want shown in the admin workspace.');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      setAdminProfileError('Username must be 3–20 letters, numbers, or underscores.');
       return;
     }
     if (!supabase) {
@@ -665,8 +673,24 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
     }
     setAdminProfileSaving(true);
     setAdminProfileError('');
+    if (username !== data?.currentAdmin?.username?.toLowerCase()) {
+      try {
+        const checkResponse = await fetch(`/api/auth/check-username?username=${encodeURIComponent(username)}`);
+        const availability = (await checkResponse.json()) as { available?: boolean; error?: string };
+        if (!checkResponse.ok || availability.available !== true) {
+          setAdminProfileError(checkResponse.ok ? `@${username} is already taken.` : availability.error || 'Could not check that username. Try again.');
+          setAdminProfileSaving(false);
+          return;
+        }
+      } catch {
+        setAdminProfileError('Could not check that username. Try again.');
+        setAdminProfileSaving(false);
+        return;
+      }
+    }
     const { error: updateError } = await supabase.auth.updateUser({
       data: {
+        username,
         display_name: name,
         full_name: name,
         ...(avatarUrl ? { avatar_url: avatarUrl } : { avatar_url: null }),
@@ -674,11 +698,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
     });
     setAdminProfileSaving(false);
     if (updateError) {
-      setAdminProfileError(updateError.message);
+      setAdminProfileError(/duplicate|unique|database/i.test(updateError.message) ? `@${username} is already taken.` : updateError.message);
       return;
     }
     setData((current) => current
-      ? { ...current, currentAdmin: current.currentAdmin ? { ...current.currentAdmin, name, avatarUrl } : current.currentAdmin }
+      ? { ...current, currentAdmin: current.currentAdmin ? { ...current.currentAdmin, name, username, avatarUrl } : current.currentAdmin }
       : current);
     setAdminProfileOpen(false);
     void loadOverview();
@@ -1070,7 +1094,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
               <CheckCircle2 className="h-3.5 w-3.5 text-violet-400" />
             </p>
             <p className="truncate text-[11px] text-purple-200/70">
-              {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Administrator'}
+              {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Administrator'}{data?.currentAdmin?.username ? ` · @${data.currentAdmin.username}` : ''}
             </p>
           </div>
         </button>
@@ -1177,7 +1201,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     {data?.masterWallet.canRequestWithdrawal ? 'Master Admin' : 'Admin'}
                   </p>
                   <p className="text-[9px] text-[#7B6B91] dark:text-[#9C8AB4] max-w-[120px] truncate">
-                    {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Verified Live'}
+                    {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Verified Live'}{data?.currentAdmin?.username ? ` · @${data.currentAdmin.username}` : ''}
                   </p>
                 </div>
               </button>
@@ -3420,7 +3444,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     {data?.currentAdmin?.name || data?.currentAdmin?.email || 'Admin Account'}
                   </p>
                   <p className="text-[10px] font-bold text-[#7C3AED] dark:text-purple-300">
-                    {data?.masterWallet.canRequestWithdrawal
+                    {data?.currentAdmin?.username ? `@${data.currentAdmin.username} · ` : ''}{data?.masterWallet.canRequestWithdrawal
                       ? 'Master Admin · Master Wallet Owner'
                       : humanize(data?.currentAdmin?.role || 'admin')}
                   </p>
@@ -3514,7 +3538,7 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-lg font-extrabold">Edit admin profile</h2>
-                <p className="mt-1 text-xs text-[#7B6B91] dark:text-[#C5B4D9]">This changes how your name and photo appear in the admin workspace.</p>
+                <p className="mt-1 text-xs text-[#7B6B91] dark:text-[#C5B4D9]">Change your name, unique username, and profile picture.</p>
               </div>
               <button type="button" onClick={() => setAdminProfileOpen(false)} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4F0FA] text-[#5E4B75] dark:bg-white/10 dark:text-white cursor-pointer" aria-label="Close">
                 <X className="h-4 w-4" />
@@ -3531,6 +3555,11 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
             <label className="block space-y-1.5 text-xs font-bold">
               <span>Admin display name</span>
               <input value={adminDisplayName} onChange={(event) => setAdminDisplayName(event.target.value)} maxLength={80} className="w-full rounded-xl border border-[#E6DDF5] bg-[#FCFBFE] px-3 py-2.5 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-pink-500/20 dark:border-white/15 dark:bg-white/5" placeholder="Your name" />
+            </label>
+            <label className="block space-y-1.5 text-xs font-bold">
+              <span>Username</span>
+              <input value={adminUsername} onChange={(event) => setAdminUsername(event.target.value)} maxLength={21} autoComplete="username" className="w-full rounded-xl border border-[#E6DDF5] bg-[#FCFBFE] px-3 py-2.5 outline-none focus:border-[#9D174D] focus:ring-2 focus:ring-pink-500/20 dark:border-white/15 dark:bg-white/5" placeholder="your_username" />
+              <span className="block font-normal text-[#7B6B91] dark:text-[#C5B4D9]">3–20 letters, numbers, or underscores. Each username belongs to one account.</span>
             </label>
             <label className="block space-y-1.5 text-xs font-bold">
               <span>Profile picture link <span className="font-normal text-[#7B6B91]">(optional)</span></span>
