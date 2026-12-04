@@ -291,26 +291,24 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
     setStatus('loading');
     setMessage('');
 
-    const cleanToken = otpCode.trim();
+    const cleanToken = otpCode.replace(/\s/g, '');
+    if (!/^\d{8}$/.test(cleanToken)) {
+      setStatus('error');
+      setMessage('Enter the full 8-digit code from the latest email.');
+      return;
+    }
 
-    // Verify OTP using type 'signup' (or fallback to 'email')
-    let result = await supabase.auth.verifyOtp({
+    // Supabase's signup email template sends an email OTP. Retrying the same
+    // token with another type can mask the useful first error from Auth.
+    const result = await supabase.auth.verifyOtp({
       email: pendingEmail,
       token: cleanToken,
-      type: 'signup',
+      type: 'email',
     });
 
     if (result.error) {
-      result = await supabase.auth.verifyOtp({
-        email: pendingEmail,
-        token: cleanToken,
-        type: 'email',
-      });
-    }
-
-    if (result.error) {
       setStatus('error');
-      setMessage(result.error.message || 'Invalid or expired verification code. Please check and try again.');
+      setMessage(result.error.message || 'Verification failed. Request a fresh code and try again.');
       return;
     }
 
