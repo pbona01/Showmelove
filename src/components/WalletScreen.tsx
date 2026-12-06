@@ -35,6 +35,7 @@ import {
   formatNaira,
 } from '../config/economy';
 import { useShowmelove } from '../context/ShowmeloveContext';
+import { cachedUsername } from '../services/usernameCache';
 import {
   GiftArtworkSvg,
   GoldLoveCoinSvg,
@@ -127,17 +128,9 @@ export function WalletScreen({
 
   // Pure username without email attached
   const userHandle = useMemo(() => {
-    try {
-      const rawMap = localStorage.getItem('showmelove_user_map');
-      if (rawMap && state.signedInEmail) {
-        const map = JSON.parse(rawMap);
-        const entry = Object.entries(map).find(
-          ([, eml]) => String(eml).toLowerCase() === state.signedInEmail.toLowerCase(),
-        );
-        if (entry && entry[0]) return entry[0].replace(/^@/, '').toLowerCase();
-      }
-    } catch {
-      // ignore
+    if (state.signedInEmail) {
+      const cached = cachedUsername(state.signedInEmail);
+      if (cached) return cached;
     }
 
     if (state.signedInEmail) {

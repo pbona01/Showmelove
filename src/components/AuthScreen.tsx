@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseAuthConfigured } from '../lib/supabase';
 import { ShowmeloveBrandIcon } from './GiftArtwork';
+import { cacheUsername } from '../services/usernameCache';
 import { Button, InputField } from './ui/DesignSystem';
 
 export type AuthMode =
@@ -158,16 +159,8 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
       return;
     }
 
-    // Cache username-to-email mapping locally
     if (data.user?.user_metadata?.username && data.user?.email) {
-      try {
-        const rawMap = localStorage.getItem('showmelove_user_map');
-        const map = rawMap ? JSON.parse(rawMap) : {};
-        map[data.user.user_metadata.username.toLowerCase()] = data.user.email;
-        localStorage.setItem('showmelove_user_map', JSON.stringify(map));
-      } catch {
-        // Ignore storage error
-      }
+      cacheUsername(data.user.email, data.user.user_metadata.username);
     }
 
     setStatus('success');
@@ -311,6 +304,8 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
       setMessage(result.error.message || 'Verification failed. Request a fresh code and try again.');
       return;
     }
+
+    cacheUsername(pendingEmail, String(result.data.user?.user_metadata?.username || pendingUsername));
 
     setStatus('success');
     const userHandle = pendingUsername ? `@${pendingUsername}` : pendingEmail;

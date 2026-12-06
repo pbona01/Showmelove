@@ -34,6 +34,7 @@ import {
 } from '../services/giftRules';
 import { showmeloveStorage } from '../services/storage';
 import { audioStorage } from '../services/audioStorage';
+import { cacheUsername } from '../services/usernameCache';
 import { supabase } from '../lib/supabase';
 import {
   fetchIncomingGiftsForUser,
@@ -232,6 +233,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       if (email) {
         activeUserId = session?.user?.id || '';
         activeUserEmail = email;
+        if (typeof metadata.username === 'string') cacheUsername(email, metadata.username);
         signInDemoEmail(email, displayName);
         void refreshLiveWallet(activeUserId, email);
       }
@@ -489,33 +491,20 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         : undefined;
       const cleanName = profile.displayName?.trim() || prev.signedInName;
 
-      commitNext({
-        ...prev,
-        signedInName: cleanName,
-      });
-
       if (supabase) {
-        try {
-          await supabase.auth.updateUser({
+          const { error } = await supabase.auth.updateUser({
             data: {
               ...(cleanUsername ? { username: cleanUsername } : {}),
               ...(cleanName ? { display_name: cleanName, full_name: cleanName } : {}),
             },
           });
-        } catch {
-          // Fallback
-        }
+          if (error) throw error;
       }
 
+      commitNext({ ...stateRef.current, signedInName: cleanName });
+
       if (cleanUsername && prev.signedInEmail) {
-        try {
-          const rawMap = localStorage.getItem('showmelove_user_map');
-          const map = rawMap ? JSON.parse(rawMap) : {};
-          map[cleanUsername] = prev.signedInEmail.toLowerCase();
-          localStorage.setItem('showmelove_user_map', JSON.stringify(map));
-        } catch {
-          // Ignore
-        }
+        cacheUsername(prev.signedInEmail, cleanUsername);
       }
     },
     [commitNext],
