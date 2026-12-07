@@ -65,7 +65,7 @@ begin
     raise exception 'Insufficient Love Coin balance';
   end if;
 
-  v_fee := floor(p_gross_coins * 0.03);
+  v_fee := floor((p_gross_coins * 3 + 50) / 100);
   v_net := p_gross_coins - v_fee;
   v_local_date := (now() at time zone 'Africa/Lagos')::date;
   v_days := case extract(isodow from v_local_date)
