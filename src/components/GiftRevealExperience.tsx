@@ -35,6 +35,7 @@ import {
 } from '../utils/confettiEffects';
 import { RevealFallback2D } from './RevealFallback2D';
 import { giftRevealTimeline, usePrefersReducedMotion } from '../lib/animation';
+import { supabase } from '../lib/supabase';
 
 const LazyShowmeloveReveal3D = lazy(() =>
   import('./three/ShowmeloveReveal3D').then((module) => ({ default: module.ShowmeloveReveal3D })),
@@ -76,7 +77,6 @@ export function GiftRevealExperience({
     currentWallet,
     claimGift,
     markGiftRevealed,
-    signInDemoEmail,
     getGiftById,
   } = useShowmelove();
 
@@ -103,7 +103,6 @@ export function GiftRevealExperience({
 
   // Claim flow state
   const [claimPanelOpen, setClaimPanelOpen] = useState(false);
-  const [verifyEmailInput, setVerifyEmailInput] = useState(state.signedInEmail || '');
   const [claimFeedback, setClaimFeedback] = useState<{
     type: 'success' | 'already' | 'wrong' | 'signin';
     message: string;
@@ -198,12 +197,6 @@ export function GiftRevealExperience({
       if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
     };
   }, [gift.hasVoiceNote, gift.voiceNoteSource, gift.voiceNoteBlobKey]);
-
-  useEffect(() => {
-    if (state.signedInEmail) {
-      setVerifyEmailInput(state.signedInEmail);
-    }
-  }, [state.signedInEmail]);
 
   useEffect(() => {
     if (stage === 'revealed' && !isPreview) {
@@ -392,23 +385,19 @@ export function GiftRevealExperience({
     onExit?.();
   };
 
-  const handleClaimAttempt = (emailOverride?: string) => {
+  const handleClaimAttempt = async () => {
     if (isPreview) return;
-    const emailToUse = emailOverride ?? verifyEmailInput;
-    if (!emailToUse.trim()) {
+    const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
+    const emailToUse = data.user?.email?.trim().toLowerCase() || '';
+    if (!emailToUse) {
       setClaimFeedback({
         type: 'signin',
-        message: 'Enter the recipient email address to verify and claim.',
+        message: 'Sign in to your Showmelove account to claim this gift.',
       });
       setClaimPanelOpen(true);
       return;
     }
-
-    if (emailToUse.trim().toLowerCase() !== state.signedInEmail.toLowerCase()) {
-      signInDemoEmail(emailToUse.trim());
-    }
-
-    const res = claimGift(gift.id, emailToUse.trim());
+    const res = claimGift(gift.id, emailToUse);
     if (res.status === 'claimed_now') {
       if (!reducedMotion) {
         fireClaimCelebrationExplosion();
@@ -1061,29 +1050,18 @@ export function GiftRevealExperience({
                                   Verify recipient to claim
                                 </p>
                                 <p className="text-xs text-[#ADA4BA]">
-                                  Enter the recipient email used when this gift was sent.
+                                  Sign in with the recipient account used for this gift.
                                 </p>
                               </div>
                             </div>
 
                             <div className="flex flex-col sm:flex-row gap-2">
-                              <label className="sr-only" htmlFor="claim-verify-email">
-                                Recipient verification email
-                              </label>
-                              <input
-                                id="claim-verify-email"
-                                type="email"
-                                value={verifyEmailInput}
-                                onChange={(e) => setVerifyEmailInput(e.target.value)}
-                                placeholder="e.g. you@example.com"
-                                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-2xl border border-white/12 bg-[#14131B] text-sm text-white placeholder:text-[#ADA4BA]/60"
-                              />
                               <Button
                                 variant="primary"
                                 size="md"
-                                onClick={() => handleClaimAttempt(verifyEmailInput)}
+                                onClick={() => { void handleClaimAttempt(); }}
                               >
-                                Verify &amp; Claim
+                                Verify signed-in account
                               </Button>
                             </div>
                           </div>
