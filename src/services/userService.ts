@@ -7,6 +7,21 @@ export interface VerifiedUser {
 
 export const BASE_PLATFORM_USERS: VerifiedUser[] = [];
 
+const liveUserCache = new Map<string, { user: VerifiedUser | null; expiresAt: number }>();
+
+export async function lookupLiveUser(username: string): Promise<VerifiedUser | null> {
+  const clean = username.trim().replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(clean)) return null;
+  const cached = liveUserCache.get(clean);
+  if (cached && cached.expiresAt > Date.now()) return cached.user;
+  const response = await fetch(`/api/auth/lookup-user?username=${encodeURIComponent(clean)}`);
+  const payload = (await response.json()) as { found?: boolean; user?: VerifiedUser; error?: string };
+  if (!response.ok) throw new Error(payload.error || 'Recipient search is temporarily unavailable.');
+  const user = payload.found && payload.user ? payload.user : null;
+  liveUserCache.set(clean, { user, expiresAt: Date.now() + (user ? 5 * 60_000 : 15_000) });
+  return user;
+}
+
 
 /**
  * Validates and confirms whether a username belongs to a verified Showmelove account.

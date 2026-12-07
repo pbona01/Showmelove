@@ -34,7 +34,7 @@ import { useShowmelove } from '../context/ShowmeloveContext';
 import { audioStorage } from '../services/audioStorage';
 import { getDefaultSenderName } from '../services/giftRules';
 import { isSupabaseConfigured } from '../services/supabaseBridge';
-import { lookupVerifiedUser, type VerifiedUser } from '../services/userService';
+import { lookupLiveUser, type VerifiedUser } from '../services/userService';
 import type { EmoteOption, PromiseCardStyle, SentGift } from '../types/showmelove';
 import { GiftArtworkSvg, GoldLoveCoinSvg } from './GiftArtwork';
 import { GiftRevealExperience } from './GiftRevealExperience';
@@ -128,8 +128,14 @@ export function ComposeAndCheckoutScreen({
     getDefaultSenderName(state.activeRole, state.signedInName),
   );
   const [recipientName, setRecipientName] = useState(
-    () => paramRecipientName || (paramHandle && !paramHandle.includes('@') ? paramHandle : ''),
+    () => paramRecipientName || (paramHandle && !paramHandle.includes('@') ? paramHandle : '') || sessionStorage.getItem('showmelove_gift_recipient_draft') || '',
   );
+  const [lookedUpRecipient, setLookedUpRecipient] = useState<VerifiedUser | null>(null);
+  const [recipientLookupStatus, setRecipientLookupStatus] = useState<'idle' | 'checking' | 'found' | 'missing' | 'error'>('idle');
+
+  useEffect(() => {
+    sessionStorage.setItem('showmelove_gift_recipient_draft', recipientName);
+  }, [recipientName]);
   const [recipientEmail, setRecipientEmail] = useState(() => {
     if (paramRecipientEmail && paramRecipientEmail.includes('@')) return paramRecipientEmail;
     return '';
@@ -263,18 +269,32 @@ export function ComposeAndCheckoutScreen({
   };
 
   const cleanRecipientInput = recipientName.trim().replace(/^@/, '').toLowerCase();
-  const verifiedRecipient = useMemo(() => {
-    if (!cleanRecipientInput) return null;
-    return lookupVerifiedUser(
-      recipientName,
-      state.gifts,
-      state.signedInEmail,
-      state.signedInName,
-    );
-  }, [cleanRecipientInput, recipientName, state.gifts, state.signedInEmail, state.signedInName]);
+  useEffect(() => {
+    if (!/^[a-z0-9_]{3,20}$/.test(cleanRecipientInput)) {
+      setLookedUpRecipient(null);
+      setRecipientLookupStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    setRecipientLookupStatus('checking');
+    const timer = window.setTimeout(() => {
+      void lookupLiveUser(cleanRecipientInput).then((user) => {
+        if (cancelled) return;
+        setLookedUpRecipient(user);
+        setRecipientLookupStatus(user ? 'found' : 'missing');
+      }).catch(() => {
+        if (cancelled) return;
+        setLookedUpRecipient(null);
+        setRecipientLookupStatus('error');
+      });
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [cleanRecipientInput]);
+
+  const verifiedRecipient = lookedUpRecipient?.username === cleanRecipientInput ? lookedUpRecipient : null;
 
   const isInvalidRecipient = Boolean(
-    cleanRecipientInput && cleanRecipientInput.length >= 2 && !verifiedRecipient,
+    cleanRecipientInput && recipientLookupStatus === 'missing' && !verifiedRecipient,
   );
 
   const validateStepTwo = (): boolean => {
@@ -285,7 +305,11 @@ export function ComposeAndCheckoutScreen({
       return false;
     }
     if (!verifiedRecipient) {
-      setFormError('No Showmelove user found with that username. Please enter a confirmed Showmelove user.');
+      setFormError(recipientLookupStatus === 'error'
+        ? 'Recipient search is unavailable. Please try again.'
+        : recipientLookupStatus === 'checking'
+          ? 'Checking that username. Please wait a moment.'
+          : 'No confirmed Showmelove user has that username.');
       return false;
     }
     const currentSenderEmail = state.signedInEmail?.trim().toLowerCase();
@@ -910,8 +934,9 @@ export function ComposeAndCheckoutScreen({
               }}
               placeholder="e.g. @ada, @pbona, @virtue"
               hint="Who are you showing love to?"
-              error={isInvalidRecipient ? 'No Showmelove user has that username.' : undefined}
+              error={isInvalidRecipient ? 'No confirmed Showmelove user has that username.' : recipientLookupStatus === 'error' ? 'Recipient search is unavailable. Try again.' : undefined}
             />
+            {recipientLookupStatus === 'checking' && <p className="text-xs text-[var(--text-secondary)]">Checking username…</p>}
 
             {/* Confirmed Recipient Banner Card */}
             {verifiedRecipient && (

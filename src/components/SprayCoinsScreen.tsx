@@ -12,7 +12,7 @@ import { ECONOMY_CONFIG, SPRAY_LAYOUTS, type SprayLayoutId } from '../config/eco
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { SprayCoins } from './SprayCoins';
 import { Button } from './ui/DesignSystem';
-import { lookupVerifiedUser, type VerifiedUser } from '../services/userService';
+import { lookupLiveUser } from '../services/userService';
 
 interface SprayCoinsScreenProps {
   onBack: () => void;
@@ -28,17 +28,20 @@ export interface CelebrantOption {
   email?: string;
 }
 
-const DEFAULT_CELEBRANTS: CelebrantOption[] = [];
-
-
 export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
   const { state, currentWallet, sprayLoveCoins } = useShowmelove();
   const isSignedIn = state.activeRole !== 'guest' && Boolean(state.signedInEmail);
 
   // Setup state
   const [step, setStep] = useState<SprayStep>('step1_target');
-  const [targetName, setTargetName] = useState('');
+  const [targetName, setTargetName] = useState(() => sessionStorage.getItem('showmelove_spray_recipient_draft') || '');
   const [confirmedRecipient, setConfirmedRecipient] = useState<CelebrantOption | null>(null);
+  const [liveRecipient, setLiveRecipient] = useState<CelebrantOption | null>(null);
+  const [recipientLookupStatus, setRecipientLookupStatus] = useState<'idle' | 'checking' | 'missing' | 'error' | 'found'>('idle');
+
+  useEffect(() => {
+    sessionStorage.setItem('showmelove_spray_recipient_draft', targetName);
+  }, [targetName]);
 
   const [amountPerSpray, setAmountPerSpray] = useState('20');
   const [customAmountActive, setCustomAmountActive] = useState(false);
@@ -62,64 +65,33 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
   }, []);
 
 
-  // Build list of valid registered users
-  const registeredUsers = useMemo(() => {
-    const map = new Map<string, CelebrantOption>();
-
-    DEFAULT_CELEBRANTS.forEach((c) => {
-      map.set(c.username.toLowerCase(), c);
-    });
-
-    try {
-      const raw = localStorage.getItem('showmelove_user_map');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        Object.entries(parsed).forEach(([usr, eml]) => {
-          const cleanUsr = usr.trim().replace(/^@/, '').toLowerCase();
-          if (!map.has(cleanUsr)) {
-            map.set(cleanUsr, {
-              displayName: cleanUsr.charAt(0).toUpperCase() + cleanUsr.slice(1),
-              username: cleanUsr,
-              email: String(eml),
-              tag: 'Verified User',
-            });
-          }
-        });
-      }
-    } catch {
-      // ignore
-    }
-
-    if (state.signedInEmail) {
-      const selfUsr = state.signedInEmail.split('@')[0].toLowerCase();
-      if (!map.has(selfUsr)) {
-        map.set(selfUsr, {
-          displayName: state.signedInName || selfUsr.charAt(0).toUpperCase() + selfUsr.slice(1),
-          username: selfUsr,
-          email: state.signedInEmail,
-          tag: 'You',
-        });
-      }
-    }
-
-    state.gifts.forEach((g) => {
-      if (g.recipientName) {
-        const cleanRecip = g.recipientName.trim().replace(/^@/, '').toLowerCase();
-        if (cleanRecip && !map.has(cleanRecip)) {
-          map.set(cleanRecip, {
-            displayName: g.recipientName.replace(/^@/, ''),
-            username: cleanRecip,
-            email: g.recipientEmail,
-            tag: 'Verified User',
-          });
-        }
-      }
-    });
-
-    return Array.from(map.values());
-  }, [state.gifts]);
-
   const query = targetName.trim().replace(/^@/, '').toLowerCase();
+
+  useEffect(() => {
+    if (query === 'open_room' || query === 'open room' || query === 'celebration room') {
+      setRecipientLookupStatus('idle');
+      return;
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(query)) {
+      setLiveRecipient(null);
+      setRecipientLookupStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    setRecipientLookupStatus('checking');
+    const timer = window.setTimeout(() => {
+      void lookupLiveUser(query).then((user) => {
+        if (cancelled) return;
+        setLiveRecipient(user);
+        setRecipientLookupStatus(user ? 'found' : 'missing');
+      }).catch(() => {
+        if (cancelled) return;
+        setLiveRecipient(null);
+        setRecipientLookupStatus('error');
+      });
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [query]);
 
   // Find if current typed name matches an actual registered account
   const matchedUser = useMemo(() => {
@@ -130,19 +102,13 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
       query === 'open_room' ||
       query === 'room'
     ) {
-      return registeredUsers.find((u) => u.username === 'open_room') || null;
+      return { displayName: 'Celebration Room', username: 'open_room', tag: 'Public Room' };
     }
-    return (
-      registeredUsers.find(
-        (u) =>
-          u.username.toLowerCase() === query ||
-          u.displayName.toLowerCase() === query,
-      ) || null
-    );
-  }, [query, registeredUsers]);
+    return liveRecipient?.username === query ? liveRecipient : null;
+  }, [query, liveRecipient]);
 
   // Is typed input not a registered user?
-  const isInvalidUser = Boolean(query && !matchedUser && !confirmedRecipient);
+  const isInvalidUser = Boolean(query && recipientLookupStatus === 'missing' && !matchedUser);
 
   // Auto-sync confirmedRecipient if matchedUser matches exactly
   useEffect(() => {
@@ -157,15 +123,6 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
       setConfirmedRecipient(null);
     }
   }, [matchedUser, query, confirmedRecipient]);
-
-  const filteredCelebrants = useMemo(() => {
-    if (!query) return registeredUsers;
-    return registeredUsers.filter(
-      (c) =>
-        c.username.toLowerCase().includes(query) ||
-        c.displayName.toLowerCase().includes(query),
-    );
-  }, [registeredUsers, query]);
 
   const handleSelectCelebrant = (account: CelebrantOption) => {
     setTargetName(
@@ -296,6 +253,8 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
                   <span>No Showmelove user has that username.</span>
                 </p>
               )}
+              {recipientLookupStatus === 'checking' && <p className="text-xs text-[var(--text-secondary)]">Checking username…</p>}
+              {recipientLookupStatus === 'error' && <p className="text-xs text-[#E61472]">Recipient search is unavailable. Try again.</p>}
 
               {/* Confirmed Recipient Banner Card */}
               {confirmedRecipient && (

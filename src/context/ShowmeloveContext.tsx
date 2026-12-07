@@ -34,7 +34,7 @@ import {
 } from '../services/giftRules';
 import { showmeloveStorage } from '../services/storage';
 import { audioStorage } from '../services/audioStorage';
-import { cacheUsername } from '../services/usernameCache';
+import { cacheUsername, cachedUsername } from '../services/usernameCache';
 import { supabase } from '../lib/supabase';
 import {
   fetchIncomingGiftsForUser,
@@ -166,7 +166,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         }
 
         // 2. Cross-device gift sync: fetch all incoming gifts addressed to this user from Supabase
-        const targetUsername = normEmail.split('@')[0];
+        const targetUsername = cachedUsername(normEmail) || normEmail.split('@')[0];
         const incomingGifts = await fetchIncomingGiftsForUser(normEmail, targetUsername);
         if (incomingGifts.length > 0) {
           for (const gift of incomingGifts) {

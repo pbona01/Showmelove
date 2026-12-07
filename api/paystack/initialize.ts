@@ -80,7 +80,23 @@ export default async function handler(req: any, res: any) {
         return reply(res, 400, { error: 'Gift amount must be at least 10 Love Coins.' });
       }
 
-      const cleanRecipient = String(giftData.recipientUsername || giftData.recipientName || '').replace(/^@/, '');
+      const cleanRecipient = String(giftData.recipientUsername || '').trim().replace(/^@/, '').toLowerCase();
+      let resolvedRecipientEmail = String(giftData.recipientEmail || '').trim().toLowerCase();
+      if (cleanRecipient) {
+        const supabaseUrl = required('SUPABASE_URL').replace(/\/$/, '');
+        const supabaseSecret = required('SUPABASE_SECRET_KEY');
+        const headers = { apikey: supabaseSecret, Authorization: `Bearer ${supabaseSecret}` };
+        let recipient: { email?: string; email_confirmed_at?: string | null } | undefined;
+        for (let page = 1; ; page += 1) {
+          const usersResponse = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=${page}&per_page=1000`, { headers });
+          if (!usersResponse.ok) return reply(res, 503, { error: 'Could not verify the gift recipient. Please try again.' });
+          const users = ((await usersResponse.json()) as { users?: Array<{ email?: string; email_confirmed_at?: string | null; user_metadata?: { username?: string } }> }).users || [];
+          recipient = users.find((user) => user.email_confirmed_at && String(user.user_metadata?.username || '').trim().toLowerCase() === cleanRecipient);
+          if (recipient || users.length < 1000) break;
+        }
+        if (!recipient?.email) return reply(res, 400, { error: 'No confirmed Showmelove user has that username.' });
+        resolvedRecipientEmail = recipient.email.toLowerCase();
+      }
       const customerEmail = String(
         body?.email ||
         giftData?.senderEmail ||
@@ -105,11 +121,11 @@ export default async function handler(req: any, res: any) {
             payment_type: 'direct_gift',
             gift_id: giftId,
             recipient_username: cleanRecipient,
-            recipient_email: String(giftData.recipientEmail || '').toLowerCase(),
+            recipient_email: resolvedRecipientEmail,
             recipient_name: giftData.recipientName || (cleanRecipient ? `@${cleanRecipient}` : 'You'),
             sender_name: giftData.senderName || 'A Friend',
             amount_naira: amountNaira,
-            gift_data: giftData,
+            gift_data: { ...giftData, recipientEmail: resolvedRecipientEmail },
           },
         }),
       });
