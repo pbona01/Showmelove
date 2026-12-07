@@ -27,7 +27,6 @@ import {
   normalizeEmail,
   requestWithdrawal,
   resolveWithdrawal,
-  settleLoveCoinSpray,
   type ClaimResult,
   type ComposeGiftDraft,
   type CheckoutResult,
@@ -45,12 +44,13 @@ import {
 interface ShowmeloveContextValue {
   state: ShowmeloveStoreState;
   currentWallet: WalletState;
+  sprayEarnings: SprayEarning[];
   switchRole: (role: UserRole) => void;
   signInDemoEmail: (email: string, displayName?: string) => void;
   resetDemo: () => Promise<void>;
   submitCheckout: (draft: ComposeGiftDraft) => CheckoutResult;
   purchaseLoveCoins: (coins: number) => { ok: boolean; error?: string };
-  sprayLoveCoins: (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }) => { ok: boolean; error?: string };
+  sprayLoveCoins: (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }) => Promise<{ ok: boolean; error?: string }>;
   markGiftRevealed: (giftId: string) => void;
   claimGift: (giftId: string, overrideEmail?: string) => ClaimResult;
   getGiftById: (giftId: string) => SentGift | undefined;
@@ -71,10 +71,20 @@ interface ShowmeloveContextValue {
   refreshLiveWallet: (userId?: string, email?: string) => Promise<void>;
 }
 
+export interface SprayEarning {
+  reference: string;
+  layoutId: string;
+  netCoins: number;
+  createdAt: string;
+  availableAt: string;
+  releasedAt: string | null;
+}
+
 const ShowmeloveContext = createContext<ShowmeloveContextValue | null>(null);
 
 export function ShowmeloveProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ShowmeloveStoreState>(() => showmeloveStorage.load());
+  const [sprayEarnings, setSprayEarnings] = useState<SprayEarning[]>([]);
   const stateRef = useRef<ShowmeloveStoreState>(state);
   stateRef.current = state;
 
@@ -98,6 +108,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       // the real identity, and server-backed roles control admin access.
       if (role !== 'guest') return;
       const prev = stateRef.current;
+      setSprayEarnings([]);
       commitNext({
         ...prev,
         activeRole: 'guest',
@@ -112,6 +123,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
     (email: string, displayName?: string) => {
       const normalized = normalizeEmail(email);
       const prev = stateRef.current;
+      if (normalized !== prev.signedInEmail) setSprayEarnings([]);
       commitNext({
         ...prev,
         activeRole: normalized ? 'recipient' : 'guest',
@@ -146,14 +158,14 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         let balanceChanged = false;
         let nextLoveCoins = current.loveCoinsBalance;
         let nextEarnings = current.availableEarningsNaira;
-        const nextCoinTx = [...current.coinTransactions];
-        const nextEarnTx = [...current.earningsTransactions];
-
         // 1. Sync live wallet balance from Supabase wallets table
         if (supabase && targetUserId) {
+          // This idempotent database operation makes earnings available only
+          // after the next working-day release time.
+          await supabase.rpc('release_matured_spray_earnings');
           const { data: walletData, error } = await supabase
             .from('wallets')
-            .select('love_coins_balance')
+            .select('love_coins_balance,withdrawable_gift_coins_balance')
             .eq('user_id', targetUserId)
             .maybeSingle();
 
@@ -162,6 +174,27 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               nextLoveCoins = walletData.love_coins_balance;
               balanceChanged = true;
             }
+            if (typeof walletData.withdrawable_gift_coins_balance === 'number' &&
+                current.availableEarningsNaira !== walletData.withdrawable_gift_coins_balance) {
+              nextEarnings = walletData.withdrawable_gift_coins_balance;
+              balanceChanged = true;
+            }
+          }
+          const { data: sprayRows } = await supabase
+            .from('spray_earnings')
+            .select('reference,layout_id,net_coins,created_at,available_at,released_at')
+            .eq('recipient_id', targetUserId)
+            .order('created_at', { ascending: false })
+            .limit(100);
+          if (sprayRows) {
+            setSprayEarnings(sprayRows.map((row) => ({
+              reference: String(row.reference),
+              layoutId: String(row.layout_id),
+              netCoins: Number(row.net_coins),
+              createdAt: String(row.created_at),
+              availableAt: String(row.available_at),
+              releasedAt: row.released_at ? String(row.released_at) : null,
+            })));
           }
         }
 
@@ -174,22 +207,8 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               nextGifts = [gift, ...nextGifts];
               balanceChanged = true;
 
-              // Credit the gifted coins / earnings if not already credited in transactions
-              const txId = `ctx_gift_${gift.id}`;
-              if (!nextCoinTx.some((t) => t.id === txId) && !nextEarnTx.some((t) => t.id === txId)) {
-                const giftCoins = gift.recipientEarningsNaira || Math.floor(gift.amountNaira * 0.93);
-                nextLoveCoins += giftCoins;
-                nextEarnings += giftCoins;
-                nextCoinTx.unshift({
-                  id: txId,
-                  createdAt: gift.createdAt,
-                  type: 'spend',
-                  coinsDelta: giftCoins,
-                  amountNaira: gift.amountNaira,
-                  description: `Received ${gift.snapshot.name} from ${gift.senderName}`,
-                  relatedGiftId: gift.id,
-                });
-              }
+              // Incoming gifts appear in the inbox. A verified server
+              // settlement, not discovery of a gift link, credits earnings.
             }
           }
         }
@@ -204,8 +223,6 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
                 ...current,
                 loveCoinsBalance: nextLoveCoins,
                 availableEarningsNaira: nextEarnings,
-                coinTransactions: nextCoinTx,
-                earningsTransactions: nextEarnTx,
               },
             },
           });
@@ -310,53 +327,36 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
   );
 
   const sprayLoveCoins = useCallback(
-    (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }): { ok: boolean; error?: string } => {
-      const prev = stateRef.current;
-      const email = normalizeEmail(prev.signedInEmail);
-      if (!email) return { ok: false, error: 'Sign in to spray Love Coins.' };
-      const reference = `spray_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const result = settleLoveCoinSpray(prev, {
-        id: reference,
-        createdAt: new Date().toISOString(),
-        senderEmail: email,
-        recipientEmail: input.recipientEmail,
-        layoutId: input.layoutId,
-        grossCoins: input.coins,
-      });
-      if (result.ok) {
-        commitNext(result.nextState);
-        // The server, not the browser, performs the real debit, recipient
-        // credit, and 3% Master Wallet fee settlement atomically.
-        const sb = supabase;
-        if (sb) {
-          void sb.auth.getSession().then(({ data }) => {
-            const accessToken = data?.session?.access_token;
-            if (!accessToken || !input.recipientEmail) return;
-            return fetch('/api/wallet/spray', {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                reference,
-                recipient: input.recipientEmail,
-                coins: input.coins,
-                layoutId: input.layoutId,
-              }),
-            }).then(async (response) => {
-              if (!response.ok) {
-                // A focus/interval refresh restores the authoritative balance
-                // if the protected settlement rejects this optimistic visual state.
-                await refreshLiveWallet(data.session?.user?.id, email);
-              }
-            }).catch(() => refreshLiveWallet(data.session?.user?.id, email));
-          });
-        }
+    async (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }): Promise<{ ok: boolean; error?: string }> => {
+      if (!supabase || !stateRef.current.signedInEmail) {
+        return { ok: false, error: 'Sign in to spray Love Coins.' };
       }
-      return { ok: result.ok, error: result.error };
+      if (!input.recipientEmail) {
+        return { ok: false, error: 'Choose a registered recipient before spraying.' };
+      }
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (!accessToken) return { ok: false, error: 'Your session expired. Sign in again.' };
+      try {
+        const response = await fetch('/api/wallet/spray', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reference: `spray_${crypto.randomUUID().replace(/-/g, '')}`,
+            recipient: input.recipientEmail,
+            coins: input.coins,
+            layoutId: input.layoutId,
+          }),
+        });
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        if (!response.ok) return { ok: false, error: body.error || 'Spray could not be completed.' };
+        await refreshLiveWallet(data.session?.user?.id, data.session?.user?.email);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Spray service is unavailable. Try again.' };
+      }
     },
-    [commitNext, refreshLiveWallet],
+    [refreshLiveWallet],
   );
 
   const markGiftRevealed = useCallback(
@@ -519,6 +519,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       currentWallet,
+      sprayEarnings,
       switchRole,
       signInDemoEmail,
       resetDemo,
@@ -540,6 +541,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
     [
       state,
       currentWallet,
+      sprayEarnings,
       switchRole,
       signInDemoEmail,
       resetDemo,

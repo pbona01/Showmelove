@@ -49,14 +49,16 @@ export function InboxAndWalletScreen({
   onSendGift,
   onSignIn,
 }: InboxScreenProps) {
-  const { state, currentWallet, switchRole, signInDemoEmail } = useShowmelove();
-  const [customEmailInput, setCustomEmailInput] = useState('');
+  const { state, currentWallet, sprayEarnings, switchRole } = useShowmelove();
   const [copiedGiftId, setCopiedGiftId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<InboxTab>('all');
   const reducedMotion = usePrefersReducedMotion();
 
   const isSignedIn = state.activeRole !== 'guest' && Boolean(state.signedInEmail);
   const normalizedUserEmail = state.signedInEmail.trim().toLowerCase();
+  const pendingSprayCoins = sprayEarnings
+    .filter((earning) => !earning.releasedAt)
+    .reduce((sum, earning) => sum + earning.netCoins, 0);
 
   const receivedGifts = isSignedIn
     ? state.gifts.filter((g) => g.recipientEmail.toLowerCase() === normalizedUserEmail)
@@ -187,31 +189,6 @@ export function InboxAndWalletScreen({
             </Button>
           </div>
 
-          <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row gap-2 max-w-md">
-            <label htmlFor="inbox-custom-email" className="sr-only">
-              Recipient email sign in
-            </label>
-            <input
-              id="inbox-custom-email"
-              type="email"
-              value={customEmailInput}
-              onChange={(e) => setCustomEmailInput(e.target.value)}
-              placeholder="Or enter your recipient email…"
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-raised)] text-sm text-[var(--text-primary)]"
-            />
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => {
-                if (customEmailInput.trim().includes('@')) {
-                  signInDemoEmail(customEmailInput.trim());
-                }
-              }}
-            >
-              Continue
-            </Button>
-          </div>
-
           {/* Preserved hidden for test harness compatibility */}
           <div className="hidden" aria-hidden="true">
             <button type="button" onClick={() => switchRole('recipient')} data-testid="inbox-signin-recipient-btn" />
@@ -238,6 +215,11 @@ export function InboxAndWalletScreen({
                   Pending payout: {formatNaira(currentWallet.reservedEarningsNaira)}
                 </p>
               )}
+              {pendingSprayCoins > 0 && (
+                <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
+                  Spray earnings pending: {formatNaira(pendingSprayCoins)}
+                </p>
+              )}
             </div>
           </div>
 
@@ -260,6 +242,30 @@ export function InboxAndWalletScreen({
             >
               Dashboard
             </Button>
+          </div>
+        </section>
+      )}
+
+      {showReceivedSection && sprayEarnings.length > 0 && (
+        <section className="apple-card rounded-[26px] p-5 space-y-3" aria-labelledby="received-sprays-heading">
+          <h2 id="received-sprays-heading" className="text-lg font-bold text-[var(--text-primary)]">
+            Received sprays ({sprayEarnings.length})
+          </h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Spray earnings become withdrawable at 9:00 AM Lagos time on the next working day.
+          </p>
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {sprayEarnings.map((earning) => (
+              <div key={earning.reference} className="flex items-center justify-between gap-3 py-3 text-sm">
+                <div>
+                  <p className="font-semibold text-[var(--text-primary)]">{earning.layoutId.toUpperCase()} spray</p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {earning.releasedAt ? 'Available to withdraw' : `Pending until ${new Date(earning.availableAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })}`}
+                  </p>
+                </div>
+                <span className="font-bold tabular-nums text-[var(--text-primary)]">{formatNaira(earning.netCoins)}</span>
+              </div>
+            ))}
           </div>
         </section>
       )}

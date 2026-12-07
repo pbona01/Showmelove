@@ -64,9 +64,10 @@ export function settleLoveCoinSpray(
     return { ok: false, error: 'Not enough Love Coins for this spray.', nextState: state };
   }
 
-  // If no recipient or spraying to oneself, spray into the open celebration room
-  const isRoomSpray = !rawRecipient || rawRecipient === senderEmail;
-  const recipientEmail = isRoomSpray ? 'room@showmelove.fun' : rawRecipient;
+  if (!rawRecipient || rawRecipient === senderEmail) {
+    return { ok: false, error: 'Choose another registered recipient before spraying.', nextState: state };
+  }
+  const recipientEmail = rawRecipient;
 
   const { recipientCoins, feeCoins } = calculateSpraySettlement(grossCoins);
   const sprayTransaction = {
@@ -99,25 +100,23 @@ export function settleLoveCoinSpray(
     },
   };
 
-  // If a distinct recipient is specified, credit their wallet
-  if (!isRoomSpray) {
-    const recipient = ensureWallet(nextWallets, recipientEmail);
-    nextWallets[recipientEmail] = {
+  // Spray proceeds are pending withdrawal earnings on the server. Never add
+  // them to spendable gifting coins in the browser.
+  const recipient = ensureWallet(nextWallets, recipientEmail);
+  nextWallets[recipientEmail] = {
       ...recipient,
-      loveCoinsBalance: recipient.loveCoinsBalance + recipientCoins,
-      coinTransactions: [
+      earningsTransactions: [
         {
           id: `ctx_${input.id}_receive`,
           createdAt: input.createdAt,
-          type: 'spray_received' as const,
-          coinsDelta: recipientCoins,
-          amountNaira: recipientCoins,
-          description: `Received a ${input.layoutId.toUpperCase()} Love Coin spray`,
+          type: 'claim' as const,
+          amountNaira: 0,
+          description: `${formatCoins(recipientCoins)} from ${input.layoutId.toUpperCase()} spray pending settlement`,
+          relatedId: input.id,
         },
-        ...recipient.coinTransactions,
+        ...recipient.earningsTransactions,
       ],
-    };
-  }
+  };
 
   return {
     ok: true,

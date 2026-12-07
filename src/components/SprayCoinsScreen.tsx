@@ -53,6 +53,7 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
   const [totalSprayedInSession, setTotalSprayedInSession] = useState(0);
   const [limitReached, setLimitReached] = useState(false);
   const [sessionFinished, setSessionFinished] = useState(false);
+  const [sprayError, setSprayError] = useState<string | null>(null);
 
   // Preload theme coins and artwork
   useEffect(() => {
@@ -68,10 +69,6 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
   const query = targetName.trim().replace(/^@/, '').toLowerCase();
 
   useEffect(() => {
-    if (query === 'open_room' || query === 'open room' || query === 'celebration room') {
-      setRecipientLookupStatus('idle');
-      return;
-    }
     if (!/^[a-z0-9_]{3,20}$/.test(query)) {
       setLiveRecipient(null);
       setRecipientLookupStatus('idle');
@@ -96,14 +93,6 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
   // Find if current typed name matches an actual registered account
   const matchedUser = useMemo(() => {
     if (!query) return null;
-    if (
-      query === 'celebration room' ||
-      query === 'open room' ||
-      query === 'open_room' ||
-      query === 'room'
-    ) {
-      return { displayName: 'Celebration Room', username: 'open_room', tag: 'Public Room' };
-    }
     return liveRecipient?.username === query ? liveRecipient : null;
   }, [query, liveRecipient]);
 
@@ -124,15 +113,6 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
     }
   }, [matchedUser, query, confirmedRecipient]);
 
-  const handleSelectCelebrant = (account: CelebrantOption) => {
-    setTargetName(
-      account.username === 'open_room'
-        ? 'Celebration Room'
-        : `@${account.username.replace(/^@/, '')}`,
-    );
-    setConfirmedRecipient(account);
-  };
-
   const layout = SPRAY_LAYOUTS.find((item) => item.id === layoutId) ?? SPRAY_LAYOUTS[0];
   const userBalance = currentWallet.loveCoinsBalance;
 
@@ -150,21 +130,19 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
     : Math.max(0, parsedMaxLimit - totalSprayedInSession);
   const hasBudget = remainingBudget > 0;
   const hasBalance = userBalance > 0;
-  const canSprayInArena = hasBalance && hasBudget && !limitReached;
+  const canSprayInArena = hasBalance && hasBudget && !limitReached && Boolean(confirmedRecipient && confirmedRecipient.username !== 'open_room');
 
   // The effective amount per swipe uses the user's chosen amount or whatever balance/budget remains
   const effectiveSprayAmount = Math.min(parsedAmountPerSpray, userBalance, remainingBudget);
 
-  const handleSprayAction = (count: number): boolean => {
+  const handleSprayAction = async (count: number): Promise<boolean> => {
     if (!noLimitMode && totalSprayedInSession + count >= parsedMaxLimit) {
       setLimitReached(true);
     }
     const cleanRecipient =
-      confirmedRecipient?.username === 'open_room'
-        ? undefined
-        : confirmedRecipient?.username || targetName.trim().replace(/^@/, '');
+      confirmedRecipient?.username;
 
-    const res = sprayLoveCoins({
+    const res = await sprayLoveCoins({
       coins: count,
       // Pass the verified username or email to the protected server resolver.
       // Never invent an email address from a username.
@@ -173,6 +151,7 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
     });
 
     if (res.ok) {
+      setSprayError(null);
       setTotalSprayedInSession((prev) => {
         const next = prev + count;
         if (!noLimitMode && next >= parsedMaxLimit) {
@@ -182,6 +161,7 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
       });
       return true;
     }
+    setSprayError(res.error || 'Spray could not be completed.');
     return false;
   };
 
@@ -290,20 +270,6 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
                 </div>
               )}
 
-              {/* Quick Celebration Room pill */}
-              <button
-                type="button"
-                onClick={() =>
-                  handleSelectCelebrant({
-                    displayName: 'Celebration Room',
-                    username: 'open_room',
-                    tag: 'Public Room',
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--bg-raised)] border border-[var(--border-subtle)] hover:border-[#FF2385]/50 transition-colors text-[var(--text-primary)] cursor-pointer mt-1"
-              >
-                🎉 Open Celebration Room
-              </button>
             </div>
 
             {/* Compact Amount Per Spray */}
@@ -645,6 +611,7 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
               </div>
             )}
           </section>
+          {sprayError && <p role="alert" className="text-center text-sm text-[#E61472]">{sprayError}</p>}
         </div>
       )}
     </div>

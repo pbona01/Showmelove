@@ -19,7 +19,7 @@ export interface SprayCoinsProps {
   particleCrop?: boolean;
   particleSymbol?: string;
   coinLabel?: string;
-  onSpray: (count: number) => boolean;
+  onSpray: (count: number) => Promise<boolean>;
 }
 
 interface PointerSample {
@@ -253,7 +253,7 @@ export function SprayCoins({
   }, []);
 
   const emitSpray = useCallback(
-    (history: PointerSample[]) => {
+    async (history: PointerSample[]) => {
       const now = performance.now();
       if (!isEnabled || now - lastSprayAtRef.current < SPRAY_COOLDOWN_MS) return;
 
@@ -273,7 +273,7 @@ export function SprayCoins({
       const velocityY = Math.max(-900, Math.min(900, (last.y - first.y) / elapsedSeconds));
 
       lastSprayAtRef.current = now;
-      if (!onSpray(count)) return;
+      if (!await onSpray(count)) return;
 
       setAnnouncement(`${count} ${coinLabel} sprayed. ${Math.max(0, balanceRef.current - count)} remaining.`);
       setShowHint(false);

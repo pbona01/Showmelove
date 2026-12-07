@@ -389,7 +389,7 @@ test('promise card sender default never uses signed-in recipient name', () => {
 });
 
 
-test('settleLoveCoinSpray reduces sender balance and settles fees even with empty or self recipient', () => {
+test('settleLoveCoinSpray requires a distinct recipient and never makes received sprays spendable', () => {
   const initial = createInitialStoreState();
   const senderEmail = 'pbona717@gmail.com';
   const startBal = initial.walletsByEmail[senderEmail]?.loveCoinsBalance ?? 500000;
@@ -403,9 +403,8 @@ test('settleLoveCoinSpray reduces sender balance and settles fees even with empt
     layoutId: 'classic',
     grossCoins: 1000,
   });
-  assert.equal(res1.ok, true);
-  assert.equal(res1.nextState.walletsByEmail[senderEmail].loveCoinsBalance, startBal - 1000);
-  assert.equal(res1.nextState.adminMasterWallet.loveCoinsBalance, 30); // 3% fee
+  assert.equal(res1.ok, false);
+  assert.equal(res1.nextState.walletsByEmail[senderEmail].loveCoinsBalance, startBal);
 
   // 2. Self spray (recipient === sender)
   const res2 = settleLoveCoinSpray(res1.nextState, {
@@ -416,9 +415,24 @@ test('settleLoveCoinSpray reduces sender balance and settles fees even with empt
     layoutId: 'btc',
     grossCoins: 10000,
   });
-  assert.equal(res2.ok, true);
-  assert.equal(res2.nextState.walletsByEmail[senderEmail].loveCoinsBalance, startBal - 11000);
-  assert.equal(res2.nextState.adminMasterWallet.loveCoinsBalance, 330); // 30 + 300
+  assert.equal(res2.ok, false);
+  assert.equal(res2.nextState.walletsByEmail[senderEmail].loveCoinsBalance, startBal);
+
+  const recipientEmail = 'ada@showmelove.ng';
+  const recipientBalance = initial.walletsByEmail[recipientEmail].loveCoinsBalance;
+  const valid = settleLoveCoinSpray(initial, {
+    id: 'test_spray_valid',
+    createdAt: new Date().toISOString(),
+    senderEmail,
+    recipientEmail,
+    layoutId: 'classic',
+    grossCoins: 1000,
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.nextState.walletsByEmail[senderEmail].loveCoinsBalance, startBal - 1000);
+  assert.equal(valid.nextState.walletsByEmail[recipientEmail].loveCoinsBalance, recipientBalance);
+  assert.equal(valid.nextState.walletsByEmail[recipientEmail].availableEarningsNaira,
+    initial.walletsByEmail[recipientEmail].availableEarningsNaira);
 
   // 3. Spray exceeding MAX_SPRAY_COINS is rejected
   const resOver = settleLoveCoinSpray(res2.nextState, {
