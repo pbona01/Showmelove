@@ -43,7 +43,8 @@ import {
   PurpleGiftBoxSvg,
 } from './GiftArtwork';
 import { Button, TransactionRow } from './ui/DesignSystem';
-import { Counter, Floating, TiltCard } from './ui/MotionPrimitives';
+import { CopyFeedbackButton, Counter, Floating, TiltCard } from './ui/MotionPrimitives';
+import { springs, usePrefersReducedMotion } from '../lib/animation';
 
 interface WalletScreenProps {
   onOpenBalanceInfo: () => void;
@@ -437,38 +438,61 @@ export function WalletScreen({
               <span>Spray</span>
             </button>
 
-            <button
+            <motion.button
               type="button"
-              onClick={() => onOpenSendGift()}
+              onClick={() => {
+                try { navigator.vibrate?.(12); } catch { /* noop */ }
+                onOpenSendGift();
+              }}
+              whileTap={{ scale: 0.95 }}
+              whileHover={{ y: -1 }}
+              transition={springs.springSnappy}
               data-testid="home-send-gift-btn"
-              className="h-12 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-pink-100 dark:border-pink-900/40 shadow-xs hover:border-[#FF2385]/50 flex items-center justify-center gap-2 text-sm font-bold text-[#1E1B4B] dark:text-white active:scale-97 transition-all cursor-pointer"
+              className="group h-12 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-pink-100 dark:border-pink-900/40 shadow-xs hover:border-[#FF2385]/50 flex items-center justify-center gap-2 text-sm font-bold text-[#1E1B4B] dark:text-white transition-colors cursor-pointer"
             >
-              <Heart className="w-4 h-4 text-[#FF2385] fill-[#FF2385]" />
+              <motion.span
+                className="inline-flex"
+                whileHover={{ scale: 1.2 }}
+                whileTap={{ scale: 1.35 }}
+                transition={springs.springBouncy}
+              >
+                <Heart className="w-4 h-4 text-[#FF2385] fill-[#FF2385]" />
+              </motion.span>
               <span>Show Love</span>
-            </button>
+            </motion.button>
           </div>
 
           {/* Pending Balance (Sprays & today's Gifts settling on next working day) */}
           {(currentWallet.pendingEarningsNaira ?? 0) > 0 && (
-            <div
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={springs.springGentle}
               className="rounded-2xl bg-amber-500/10 dark:bg-amber-950/30 p-3 flex items-center justify-between gap-3 border border-amber-500/30 shadow-xs"
               data-testid="wallet-pending-earnings-card"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-xl">⏳</span>
+                <motion.span
+                  className="text-xl inline-block"
+                  initial={{ y: -14, scale: 0.7, opacity: 0 }}
+                  animate={{ y: 0, scale: 1, opacity: 1 }}
+                  transition={springs.springBouncy}
+                >
+                  ⏳
+                </motion.span>
                 <div className="min-w-0">
                   <p className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-300">
                     Pending Balance · Settles Next Working Day
                   </p>
                   <p className="text-base font-black tabular-nums text-[var(--text-primary)]" data-testid="wallet-pending-earnings">
-                    {formatNaira(currentWallet.pendingEarningsNaira ?? 0)}
+                    <Counter value={currentWallet.pendingEarningsNaira ?? 0} formatter={formatNaira} />
                   </p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
                 Sprays &amp; Gifts
               </span>
-            </div>
+            </motion.div>
           )}
 
           {/* If user has redeemable earnings, show purple earnings bar/banner */}
@@ -781,25 +805,14 @@ export function WalletScreen({
               <span className="flex-1 truncate px-2 text-xs font-mono font-medium text-[var(--text-primary)] select-all">
                 {userGiftLink}
               </span>
-              <button
-                type="button"
-                onClick={handleCopyLink}
+              <CopyFeedbackButton
+                textToCopy={userGiftLink}
+                label="Copy Link"
+                copiedLabel="Copied!"
+                onCopied={handleCopyLink}
                 data-testid="copy-personal-gift-link-btn"
-                aria-label="Copy personal gift link"
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-white dark:bg-slate-800 px-3 text-xs font-bold text-[var(--text-primary)] border border-pink-100 dark:border-pink-900/40 shadow-xs hover:border-[#FF2385]/50 active:scale-95 transition-all cursor-pointer shrink-0"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-500 stroke-[2.5]" />
-                    <span className="text-emerald-500">Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                    <span>Copy Link</span>
-                  </>
-                )}
-              </button>
+                className="h-8 rounded-xl shrink-0"
+              />
             </div>
 
             {/* Share Link Full-width Pill */}

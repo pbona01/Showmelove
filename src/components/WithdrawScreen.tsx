@@ -25,7 +25,14 @@ import { NIGERIAN_BANKS, findBankByName, findBankByCode } from '../config/banks'
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { PurpleGiftBoxSvg } from './GiftArtwork';
 import { BottomSheet, Button, InputField } from './ui/DesignSystem';
-import { Counter, ProgressRing } from './ui/MotionPrimitives';
+import {
+  Counter,
+  DisabledHintPill,
+  HoldToConfirmButton,
+  ProgressRing,
+  ReceiptPrintCard,
+  ShakeOnError,
+} from './ui/MotionPrimitives';
 
 interface WithdrawScreenProps {
   onBack: () => void;
@@ -329,48 +336,46 @@ export function WithdrawScreen({
             {/* Amount Input with Inline Max Pill + Payout Breakdown */}
             <section className="apple-card rounded-[28px] p-5 space-y-4">
               {successReceipt && (
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  role="status"
-                  data-testid="withdraw-success-state"
-                  className="rounded-2xl bg-[#E6F6EF] dark:bg-[#0D3326] border border-[#087F56]/30 dark:border-[#24C888]/35 p-4 space-y-2"
-                >
-                  <div className="flex items-center gap-2 text-[#087F56] dark:text-[#24C888] font-bold text-sm">
-                    <motion.span initial={{ scale: 0, rotate: -24 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 18 }}>
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    </motion.span>
-                    <span>
-                      {successReceipt.isAutoProcessed
-                        ? 'Withdrawal Dispatched (Instant Payout)'
-                        : 'Withdrawal Submitted (Pending Review)'}
-                    </span>
+                <ReceiptPrintCard data-testid="withdraw-success-state">
+                  <div role="status" className="space-y-2">
+                    <div className="flex items-center gap-2 text-[#087F56] dark:text-[#24C888] font-bold text-sm">
+                      <motion.span initial={{ scale: 0, rotate: -24 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 18 }}>
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      </motion.span>
+                      <span>
+                        {successReceipt.isAutoProcessed
+                          ? 'Withdrawal Dispatched (Instant Payout)'
+                          : 'Withdrawal Submitted (Pending Review)'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                      {successReceipt.isAutoProcessed ? (
+                        <>
+                          {formatNaira(successReceipt.netNaira)} sent to{' '}
+                          <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}). Funds have been automatically dispatched via Paystack.
+                        </>
+                      ) : (
+                        <>
+                          {formatNaira(successReceipt.netNaira)} queued for{' '}
+                          <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}).
+                          Because this withdrawal exceeds ₦2,000,000, it is undergoing Super Admin security review before disbursement.
+                        </>
+                      )}
+                    </p>
                   </div>
-                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-                    {successReceipt.isAutoProcessed ? (
-                      <>
-                        {formatNaira(successReceipt.netNaira)} sent to{' '}
-                        <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}). Funds have been automatically dispatched via Paystack.
-                      </>
-                    ) : (
-                      <>
-                        {formatNaira(successReceipt.netNaira)} queued for{' '}
-                        <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}).
-                        Because this withdrawal exceeds ₦2,000,000, it is undergoing Super Admin security review before disbursement.
-                      </>
-                    )}
-                  </p>
-                </motion.div>
+                </ReceiptPrintCard>
               )}
 
               {error && (
-                <div
-                  role="alert"
-                  className="rounded-2xl bg-[#FFEAF2] dark:bg-[#2F1426] border border-[#E10B5C]/30 dark:border-[#FF176C]/35 p-3.5 text-xs font-medium text-[var(--text-primary)] flex items-start gap-2"
-                >
-                  <AlertCircle className="w-4 h-4 text-[#E10B5C] dark:text-[#FF176C] shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
+                <ShakeOnError errorKey={error}>
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-[#FFEAF2] dark:bg-[#2F1426] border border-[#E10B5C]/30 dark:border-[#FF176C]/35 p-3.5 text-xs font-medium text-[var(--text-primary)] flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 text-[#E10B5C] dark:text-[#FF176C] shrink-0 mt-0.5" />
+                    <span>{error}</span>
+                  </div>
+                </ShakeOnError>
               )}
 
               {!canWithdraw && (
@@ -480,6 +485,15 @@ export function WithdrawScreen({
                     <span>Withdraw now</span>
                   </Button>
 
+                  <DisabledHintPill
+                    visible={!canWithdraw}
+                    reason={
+                      !isSignedIn
+                        ? 'Sign in first to withdraw your Gifted Rewards'
+                        : `You need at least ${formatNaira(ECONOMY_CONFIG.MIN_WITHDRAWAL_NAIRA)} in Available to withdraw`
+                    }
+                  />
+
                   <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--text-secondary)]">
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <p>Secure payout to your bank account. {ECONOMY_CONFIG.PAYOUT_PROCESSING_COPY}</p>
@@ -512,20 +526,19 @@ export function WithdrawScreen({
                   </div>
 
                   <div className="flex gap-2.5">
-                    <Button
-                      variant="primary"
-                      size="md"
+                    <HoldToConfirmButton
                       className="flex-1"
-                      disabled={isSubmittingWithdrawal}
-                      onClick={handleConfirmWithdrawal}
+                      loading={isSubmittingWithdrawal}
+                      loadingLabel="Processing Transfer…"
+                      label={
+                        parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA
+                          ? 'Hold to Request Review'
+                          : 'Hold to Withdraw Now'
+                      }
+                      holdingLabel="Keep holding to confirm…"
+                      onConfirm={handleConfirmWithdrawal}
                       data-testid="withdraw-confirm-btn"
-                    >
-                      {isSubmittingWithdrawal
-                        ? 'Processing Transfer…'
-                        : parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA
-                          ? 'Confirm & Request Review'
-                          : 'Confirm & Withdraw Now'}
-                    </Button>
+                    />
                     <Button
                       variant="secondary"
                       size="md"

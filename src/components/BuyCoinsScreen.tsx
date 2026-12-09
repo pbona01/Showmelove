@@ -17,7 +17,7 @@ import {
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { GoldLoveCoinSvg, PurpleGiftBoxSvg } from './GiftArtwork';
 import { Button, InputField } from './ui/DesignSystem';
-import { Counter, Pulse } from './ui/MotionPrimitives';
+import { Counter, Pulse, ReceiptPrintCard } from './ui/MotionPrimitives';
 import { usePrefersReducedMotion } from '../lib/animation';
 import { isSupabaseAuthConfigured, supabase } from '../lib/supabase';
 
@@ -378,18 +378,20 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
           )}
 
           {status === 'success' && statusMessage && (
-            <div
-              role="status"
-              className="rounded-2xl bg-[#E6F6EF] dark:bg-[#0D3326] border border-[#087F56]/25 dark:border-[#24C888]/30 p-3.5 space-y-2.5 text-xs text-[var(--text-primary)]"
-            >
-              <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-[#087F56] dark:text-[#24C888] shrink-0 mt-0.5" />
-                <p className="font-medium">{statusMessage}</p>
+            <ReceiptPrintCard>
+              <div
+                role="status"
+                className="space-y-2.5 text-xs text-[var(--text-primary)]"
+              >
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#087F56] dark:text-[#24C888] shrink-0 mt-0.5" />
+                  <p className="font-semibold">{statusMessage}</p>
+                </div>
+                <Button variant="primary" size="sm" fullWidth onClick={onGoToSendGift}>
+                  Send a gift with coins
+                </Button>
               </div>
-              <Button variant="primary" size="sm" fullWidth onClick={onGoToSendGift}>
-                Send a gift with coins
-              </Button>
-            </div>
+            </ReceiptPrintCard>
           )}
 
           <div className="space-y-2 pt-1">

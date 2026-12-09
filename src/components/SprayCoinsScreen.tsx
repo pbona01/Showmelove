@@ -12,6 +12,7 @@ import { ECONOMY_CONFIG, SPRAY_LAYOUTS, type SprayLayoutId } from '../config/eco
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { SprayCoins } from './SprayCoins';
 import { Button } from './ui/DesignSystem';
+import { DisabledHintPill } from './ui/MotionPrimitives';
 import { lookupLiveUser } from '../services/userService';
 
 interface SprayCoinsScreenProps {
@@ -343,6 +344,11 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
             >
               Next: Limits &amp; Theme <ChevronRight className="w-4 h-4 ml-1" />
             </Button>
+
+            <DisabledHintPill
+              visible={!confirmedRecipient && !matchedUser}
+              reason="Enter and verify a recipient @username or email to continue"
+            />
           </section>
         </div>
       )}

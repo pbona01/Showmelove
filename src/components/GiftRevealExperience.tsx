@@ -28,6 +28,7 @@ import {
 import { audioStorage } from '../services/audioStorage';
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { Button, PriceLabel, PromisePaperCard } from './ui/DesignSystem';
+import { StickerPeelBadge } from './ui/MotionPrimitives';
 import {
   fireClaimCelebrationExplosion,
   fireGiftPayoffBurst,
@@ -933,7 +934,8 @@ export function GiftRevealExperience({
                           </h2>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
+                      <div className="text-right shrink-0 space-y-1">
+                        {isClaimed && <StickerPeelBadge label="Claimed" />}
                         <p className="text-[11px] text-[#ADA4BA]">Reward</p>
                         <PriceLabel
                           amountNaira={gift.recipientEarningsNaira}

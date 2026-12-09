@@ -46,7 +46,7 @@ import {
   PromisePaperCard,
   TactileGiftCard,
 } from './ui/DesignSystem';
-import { ProgressRing } from './ui/MotionPrimitives';
+import { ProgressRing, ReceiptPrintCard } from './ui/MotionPrimitives';
 import { springs, usePrefersReducedMotion } from '../lib/animation';
 
 interface ComposeAndCheckoutScreenProps {
@@ -1327,32 +1327,34 @@ export function ComposeAndCheckoutScreen({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[var(--bg-raised)] border border-[var(--border-subtle)] p-4 space-y-2.5 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--text-secondary)]">Gift</span>
-              <span className="font-bold text-[var(--text-primary)]">
-                {createdGift.snapshot.name}
-              </span>
+          <ReceiptPrintCard>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Gift</span>
+                <span className="font-bold text-[var(--text-primary)]">
+                  {createdGift.snapshot.name}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Amount</span>
+                <span className="font-bold tabular-nums text-[var(--text-primary)]">
+                  {formatCoins(storedValueToCoins(createdGift.amountNaira))}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">To</span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {createdGift.recipientName}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">From</span>
+                <span className="font-medium text-[var(--text-primary)]">
+                  {createdGift.senderName}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--text-secondary)]">Amount</span>
-              <span className="font-bold tabular-nums text-[var(--text-primary)]">
-                {formatCoins(storedValueToCoins(createdGift.amountNaira))}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--text-secondary)]">To</span>
-              <span className="font-semibold text-[var(--text-primary)]">
-                {createdGift.recipientName}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--text-secondary)]">From</span>
-              <span className="font-medium text-[var(--text-primary)]">
-                {createdGift.senderName}
-              </span>
-            </div>
-          </div>
+          </ReceiptPrintCard>
 
           <div className="space-y-2">
             <label

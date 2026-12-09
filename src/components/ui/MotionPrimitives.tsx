@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -8,6 +9,7 @@ import {
 } from 'react';
 import {
   animate,
+  AnimatePresence,
   motion,
   useMotionValue,
   useSpring,
@@ -15,6 +17,7 @@ import {
   type HTMLMotionProps,
   type MotionProps,
 } from 'motion/react';
+import { Check, Copy, Info, Loader2 } from 'lucide-react';
 import {
   durations,
   easings,
@@ -236,5 +239,360 @@ export function TiltCard({ children, className = '', maxTilt = 5, ...props }: { 
     >
       {children}
     </motion.div>
+  );
+}
+
+/**
+ * Hold-to-confirm tactile CTA for high-stakes actions like bank payouts.
+ * Fills a GPU-composited progress bar while held and triggers subtle haptics.
+ */
+export function HoldToConfirmButton({
+  onConfirm,
+  label = 'Hold to confirm',
+  holdingLabel = 'Keep holding…',
+  loading = false,
+  loadingLabel = 'Processing…',
+  succeeded = false,
+  succeededLabel = 'Confirmed',
+  holdDurationMs = 1350,
+  disabled = false,
+  className = '',
+  'data-testid': testId,
+}: {
+  onConfirm: () => void;
+  label?: string;
+  holdingLabel?: string;
+  loading?: boolean;
+  loadingLabel?: string;
+  succeeded?: boolean;
+  succeededLabel?: string;
+  holdDurationMs?: number;
+  disabled?: boolean;
+  className?: string;
+  'data-testid'?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const [holding, setHolding] = useState(false);
+  const progress = useMotionValue(0);
+  const animRef = useRef<ReturnType<typeof animate> | null>(null);
+  const completedRef = useRef(false);
+
+  const cancelHold = useCallback(() => {
+    setHolding(false);
+    animRef.current?.stop();
+    animRef.current = null;
+    if (!completedRef.current) {
+      animate(progress, 0, { duration: reduced ? 0 : 0.18, ease: 'easeOut' });
+    }
+  }, [progress, reduced]);
+
+  const startHold = useCallback(() => {
+    if (disabled || loading || succeeded) return;
+    completedRef.current = false;
+    setHolding(true);
+    try { navigator.vibrate?.(8); } catch { /* noop */ }
+    animRef.current?.stop();
+    const duration = reduced ? 0.15 : holdDurationMs / 1000;
+    animRef.current = animate(progress, 1, {
+      duration,
+      ease: 'linear',
+      onComplete: () => {
+        completedRef.current = true;
+        setHolding(false);
+        try { navigator.vibrate?.([14, 24, 18]); } catch { /* noop */ }
+        onConfirm();
+      },
+    });
+  }, [disabled, holdDurationMs, loading, onConfirm, progress, reduced, succeeded]);
+
+  useEffect(() => () => animRef.current?.stop(), []);
+
+  return (
+    <motion.button
+      type="button"
+      data-testid={testId}
+      disabled={disabled || loading || succeeded}
+      onPointerDown={startHold}
+      onPointerUp={cancelHold}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      onKeyDown={(e) => {
+        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+          e.preventDefault();
+          startHold();
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          cancelHold();
+        }
+      }}
+      whileTap={reduced || disabled || loading ? undefined : { scale: 0.98 }}
+      className={`relative overflow-hidden select-none min-h-[46px] px-5 rounded-2xl font-bold text-sm text-white cta-pink-surface shadow-[0_12px_28px_-10px_rgba(255,23,108,0.65)] disabled:opacity-55 disabled:pointer-events-none cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] ${className}`}
+    >
+      <motion.span
+        aria-hidden="true"
+        className="absolute inset-0 bg-white/25 origin-left pointer-events-none"
+        style={{ scaleX: progress }}
+      />
+      <span className="relative z-10 inline-flex items-center gap-2">
+        {loading ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>{loadingLabel}</span>
+          </>
+        ) : succeeded ? (
+          <>
+            <motion.span
+              initial={reduced ? false : { scale: 0.4, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={springs.springBouncy}
+            >
+              <Check className="w-4 h-4 stroke-[2.75]" />
+            </motion.span>
+            <span>{succeededLabel}</span>
+          </>
+        ) : (
+          <span>{holding ? holdingLabel : label}</span>
+        )}
+      </span>
+    </motion.button>
+  );
+}
+
+/**
+ * Animated paper receipt that prints/slides out smoothly on purchase or gift completion.
+ */
+export function ReceiptPrintCard({
+  children,
+  className = '',
+  'data-testid': testId,
+}: {
+  children: ReactNode;
+  className?: string;
+  'data-testid'?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <motion.div
+      data-testid={testId}
+      initial={reduced ? false : { opacity: 0, y: -18, scaleY: 0.86 }}
+      animate={{ opacity: 1, y: 0, scaleY: 1 }}
+      transition={
+        reduced
+          ? { duration: 0 }
+          : { duration: 0.48, ease: easings.easeOutExpo }
+      }
+      style={{ transformOrigin: 'top center' }}
+      className={`relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22)] overflow-hidden ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className="h-1.5 w-full bg-gradient-to-r from-[#FF176C] via-[#FF5EA4] to-[#7C3AED]"
+      />
+      <div className="p-4 sm:p-5">{children}</div>
+      <div
+        aria-hidden="true"
+        className="h-2 w-full opacity-35"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 6px 0px, transparent 4px, var(--border-subtle) 4.5px, transparent 5px)',
+          backgroundSize: '12px 6px',
+          backgroundRepeat: 'repeat-x',
+        }}
+      />
+    </motion.div>
+  );
+}
+
+/**
+ * Copy button that morphs from Copy -> ✓ Copied with a spring pop.
+ */
+export function CopyFeedbackButton({
+  textToCopy,
+  label = 'Copy',
+  copiedLabel = 'Copied',
+  onCopied,
+  className = '',
+  'data-testid': testId,
+}: {
+  textToCopy: string;
+  label?: string;
+  copiedLabel?: string;
+  onCopied?: () => void;
+  className?: string;
+  'data-testid'?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+  }, []);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+    } catch {
+      // Fallback handled silently
+    }
+    setCopied(true);
+    try { navigator.vibrate?.(10); } catch { /* noop */ }
+    onCopied?.();
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <motion.button
+      type="button"
+      data-testid={testId}
+      onClick={handleCopy}
+      whileTap={reduced ? undefined : { scale: 0.95 }}
+      className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+        copied
+          ? 'bg-[#087F56]/15 text-[#087F56] dark:bg-[#24C888]/20 dark:text-[#24C888] border border-[#087F56]/30 dark:border-[#24C888]/35'
+          : 'bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+      } ${className}`}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {copied ? (
+          <motion.span
+            key="copied"
+            initial={reduced ? false : { opacity: 0, scale: 0.7 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.8 }}
+            transition={springs.springSnappy}
+            className="inline-flex items-center gap-1.5"
+          >
+            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{copiedLabel}</span>
+          </motion.span>
+        ) : (
+          <motion.span
+            key="copy"
+            initial={reduced ? false : { opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.14 }}
+            className="inline-flex items-center gap-1.5"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>{label}</span>
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </motion.button>
+  );
+}
+
+/**
+ * Shakes its children horizontally whenever `errorKey` changes to a non-empty value.
+ */
+export function ShakeOnError({
+  errorKey,
+  children,
+  className = '',
+}: {
+  errorKey: string | number | boolean | null | undefined;
+  children: ReactNode;
+  className?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const [shakeCount, setShakeCount] = useState(0);
+  const prevRef = useRef<typeof errorKey>(null);
+
+  useEffect(() => {
+    if (errorKey && errorKey !== prevRef.current) {
+      setShakeCount((c) => c + 1);
+      try { navigator.vibrate?.([18, 25, 18]); } catch { /* noop */ }
+    }
+    prevRef.current = errorKey;
+  }, [errorKey]);
+
+  return (
+    <motion.div
+      key={shakeCount}
+      animate={
+        !reduced && shakeCount > 0
+          ? { x: [0, -8, 8, -6, 6, -3, 3, 0] }
+          : undefined
+      }
+      transition={{ duration: 0.42, ease: 'easeOut' }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * Inline explanation pill shown below a disabled CTA ("Why It's Gray").
+ */
+export function DisabledHintPill({
+  reason,
+  visible,
+  className = '',
+}: {
+  reason: string;
+  visible: boolean;
+  className?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <AnimatePresence>
+      {visible && reason && (
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? undefined : { opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: easings.easeOutExpo }}
+          className={`flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] ${className}`}
+        >
+          <Info className="w-3.5 h-3.5 shrink-0 text-[#E10B5C] dark:text-[#FF66A8]" />
+          <span>{reason}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Sticker peel badge that curls/peels into place on reveal or tap.
+ */
+export function StickerPeelBadge({
+  label = 'CLAIMED',
+  className = '',
+}: {
+  label?: string;
+  className?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const [peeled, setPeeled] = useState(false);
+  return (
+    <motion.button
+      type="button"
+      onClick={() => setPeeled((p) => !p)}
+      initial={reduced ? false : { opacity: 0, scale: 0.72, rotate: -10, y: -6 }}
+      animate={{
+        opacity: 1,
+        scale: peeled ? 1.06 : 1,
+        rotate: peeled ? -2 : -5,
+        y: 0,
+      }}
+      whileHover={reduced ? undefined : { scale: 1.06, rotate: -2 }}
+      whileTap={reduced ? undefined : { scale: 0.96 }}
+      transition={springs.springBouncy}
+      className={`relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-[#FF176C] to-[#7C3AED] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-[0_8px_18px_-6px_rgba(255,23,108,0.65)] cursor-pointer select-none ${className}`}
+    >
+      <span>{label}</span>
+      <span
+        aria-hidden="true"
+        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-white/40 rounded-tl-md"
+        style={{ clipPath: 'polygon(100% 0, 0 100%, 100% 100%)' }}
+      />
+    </motion.button>
   );
 }

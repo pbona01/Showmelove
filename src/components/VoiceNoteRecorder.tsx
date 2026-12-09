@@ -44,6 +44,9 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const durationOnStopRef = useRef(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const orbRafRef = useRef<number | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
 
   const maxSec = ECONOMY_CONFIG.MAX_VOICE_NOTE_SECONDS;
   const recordingSupported =
@@ -76,6 +79,8 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      if (orbRafRef.current) window.cancelAnimationFrame(orbRafRef.current);
+      audioCtxRef.current?.close().catch(() => undefined);
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioElRef.current?.pause();
     };
@@ -103,6 +108,13 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    if (orbRafRef.current) {
+      window.cancelAnimationFrame(orbRafRef.current);
+      orbRafRef.current = null;
+    }
+    audioCtxRef.current?.close().catch(() => undefined);
+    audioCtxRef.current = null;
+    setMicLevel(0);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
@@ -167,6 +179,31 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
       mediaRecorderRef.current = recorder;
       recorder.start(250);
       setRecordingState('recording');
+
+      // Audio-reactive orb visualizer
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const tickOrb = () => {
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) sum += data[i];
+            const avg = sum / Math.max(1, data.length) / 255;
+            setMicLevel(Math.min(1, avg * 2.2));
+            orbRafRef.current = window.requestAnimationFrame(tickOrb);
+          };
+          orbRafRef.current = window.requestAnimationFrame(tickOrb);
+        }
+      } catch {
+        // Fallback: orb still pulses via motion keyframes
+      }
 
       timerRef.current = window.setInterval(() => {
         durationOnStopRef.current += 1;
@@ -298,14 +335,35 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
       {recordingState === 'recording' ? (
         <div className="space-y-3">
           <div className="flex items-center gap-3.5">
-            <button
-              type="button"
-              onClick={stopRecording}
-              aria-label="Stop recording"
-              className="w-12 h-12 rounded-full cta-pink-surface text-white flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(255,23,108,0.55)] cursor-pointer"
-            >
-              <Square className="w-4 h-4 fill-current" />
-            </button>
+            <div className="relative flex items-center justify-center shrink-0">
+              {!reducedMotion && (
+                <>
+                  <motion.span
+                    aria-hidden="true"
+                    className="absolute inset-[-10px] rounded-full bg-gradient-to-tr from-[#FF176C]/40 via-[#FF66A8]/35 to-[#7C3AED]/40 blur-md pointer-events-none"
+                    animate={{
+                      scale: [1, 1.18 + micLevel * 0.45, 1.05],
+                      opacity: [0.55, 0.9, 0.55],
+                    }}
+                    transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
+                  />
+                  <motion.span
+                    aria-hidden="true"
+                    className="absolute inset-[-4px] rounded-full border border-[#FF176C]/50 pointer-events-none"
+                    animate={{ scale: 1 + micLevel * 0.35 }}
+                    transition={{ duration: 0.08 }}
+                  />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={stopRecording}
+                aria-label="Stop recording"
+                className="relative z-10 w-12 h-12 rounded-full cta-pink-surface text-white flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(255,23,108,0.55)] cursor-pointer"
+              >
+                <Square className="w-4 h-4 fill-current" />
+              </button>
+            </div>
 
             <div className="flex-1 flex items-center gap-[3px] h-9">
               {WAVEFORM_BARS.map((height, idx) => (

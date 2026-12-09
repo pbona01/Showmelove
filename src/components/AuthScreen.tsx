@@ -18,6 +18,7 @@ import { supabase, isSupabaseAuthConfigured } from '../lib/supabase';
 import { ShowmeloveBrandIcon } from './GiftArtwork';
 import { cacheUsername } from '../services/usernameCache';
 import { Button, InputField } from './ui/DesignSystem';
+import { ShakeOnError } from './ui/MotionPrimitives';
 
 export type AuthMode =
   | 'sign_in'
@@ -882,17 +883,19 @@ export function AuthScreen({ onBack, onAdminRoute }: AuthScreenProps) {
 
             {/* Status / Error Message */}
             {message && (
-              <p
-                role={status === 'error' ? 'alert' : 'status'}
-                className={`rounded-2xl p-3.5 text-xs font-semibold leading-relaxed ${
-                  status === 'error'
-                    ? 'bg-[#FFEAF2] text-[#9D174D] border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/50'
-                    : 'bg-[#E6F6EF] text-[#087F56] border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/50'
-                }`}
-              >
-                {status === 'success' && <CheckCircle2 className="inline w-4 h-4 mr-1.5 shrink-0" />}
-                {message}
-              </p>
+              <ShakeOnError errorKey={status === 'error' ? message : null}>
+                <p
+                  role={status === 'error' ? 'alert' : 'status'}
+                  className={`rounded-2xl p-3.5 text-xs font-semibold leading-relaxed ${
+                    status === 'error'
+                      ? 'bg-[#FFEAF2] text-[#9D174D] border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/50'
+                      : 'bg-[#E6F6EF] text-[#087F56] border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/50'
+                  }`}
+                >
+                  {status === 'success' && <CheckCircle2 className="inline w-4 h-4 mr-1.5 shrink-0" />}
+                  {message}
+                </p>
+              </ShakeOnError>
             )}
 
             {/* Primary Action Button */}
