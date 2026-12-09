@@ -550,26 +550,20 @@ export function WalletScreen({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center justify-between w-full">
+                <div className="flex items-center justify-between w-full py-1">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80"
-                      alt="Linda Joy"
-                      className="w-10 h-10 rounded-full object-cover shrink-0"
-                    />
-                    <div>
-                      <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">linda_joy</p>
-                      <p className="text-[11px] text-[var(--text-secondary)]">sent you 100 Love Coins</p>
-                      <div className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]/70 mt-0.5">
-                        <Clock className="w-3 h-3" />
-                        <span>2m ago</span>
-                      </div>
+                    <div className="w-10 h-10 rounded-full bg-pink-50 dark:bg-pink-950/40 border border-pink-200/60 dark:border-pink-900/40 flex items-center justify-center shrink-0">
+                      <GoldLoveCoinSvg className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#1E1B4B] dark:text-white">
+                        No recent activity yet
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                        Buy Love Coins, spray, or send a gift to see activity here.
+                      </p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 dark:bg-pink-950/40 border border-pink-200/60 dark:border-pink-900/40 text-xs font-bold text-[#E10B5C] dark:text-[#FF3888]">
-                    <span>🪙</span>
-                    <span>+100</span>
-                  </span>
                 </div>
               )}
             </div>
