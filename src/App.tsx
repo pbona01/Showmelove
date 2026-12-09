@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, Home, Inbox, Loader2, Send, ShieldAlert, Trophy, User } from 'lucide-react';
 import { getAdminRoleForUser, isAdminRole, type AppRole } from './config/admin';
@@ -30,8 +30,6 @@ import { springs, usePrefersReducedMotion } from './lib/animation';
 import { Shimmer } from './components/ui/MotionPrimitives';
 import { isSupabaseAuthConfigured, supabase } from './lib/supabase';
 
-const ShowmelovePromoVideo = lazy(() => import('./components/ShowmelovePromoVideo'));
-
 type AppRoute =
   | { page: 'home' }
   | {
@@ -54,7 +52,6 @@ type AppRoute =
   | { page: 'sign-in' }
   | { page: 'payment-verify' }
   | { page: 'promise-card'; recipientHandle: string }
-  | { page: 'promo' }
   | { page: 'reveal'; giftId: string };
 
 function parseLocationRoute(): AppRoute {
@@ -112,7 +109,6 @@ function parseLocationRoute(): AppRoute {
   if (path === '/transactions') return { page: 'transactions' };
   if (path === '/sign-in') return { page: 'sign-in' };
   if (path === '/payments/verify') return { page: 'payment-verify' };
-  if (path === '/promo' || path === '/video') return { page: 'promo' };
 
   return { page: 'home' };
 }
@@ -156,8 +152,6 @@ function routeToPath(route: AppRoute): string {
       return '/payments/verify';
     case 'promise-card':
       return `/send?to=${encodeURIComponent(route.recipientHandle)}&mode=promise`;
-    case 'promo':
-      return '/promo';
     case 'reveal':
       return `/gift/${encodeURIComponent(route.giftId)}`;
   }
@@ -355,15 +349,6 @@ function ShowmeloveShell() {
   // Payment callback route
   if (route.page === 'payment-verify') {
     return <PaymentVerificationScreen onDone={() => navigate({ page: 'wallet' })} />;
-  }
-
-  // Studio 3D Product Promo Video (/promo)
-  if (route.page === 'promo') {
-    return (
-      <Suspense fallback={<div className="min-h-screen bg-[#050507] flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#FF176C]" /></div>}>
-        <ShowmelovePromoVideo onBack={() => navigate({ page: 'home' })} />
-      </Suspense>
-    );
   }
 
   // The app opens on the normal sign-up/sign-in screen. Gift reveal links remain public
