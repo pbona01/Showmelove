@@ -585,17 +585,64 @@ export function DisabledHintPill({
     <AnimatePresence>
       {visible && reason && (
         <motion.div
-          initial={reduced ? false : { opacity: 0, y: -4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={reduced ? undefined : { opacity: 0, y: -4 }}
-          transition={{ duration: 0.2, ease: easings.easeOutExpo }}
-          className={`flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] ${className}`}
+          initial={reduced ? false : { opacity: 0, y: -6, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.96 }}
+          transition={springs.springSnappy}
+          className={`flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900/95 dark:bg-zinc-800/95 border border-white/10 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_10px_24px_-8px_rgba(0,0,0,0.45)] ${className}`}
         >
-          <Info className="w-3.5 h-3.5 shrink-0 text-[#E10B5C] dark:text-[#FF66A8]" />
+          <Info className="w-3.5 h-3.5 shrink-0 text-[#FF5EA4]" />
           <span>{reason}</span>
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+/**
+ * Elastic heart pop with mini radiating burst particles on tap/hover.
+ */
+export function HeartPopBurst({
+  children,
+  burstKey,
+}: {
+  children: ReactNode;
+  burstKey?: number;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const dirs = [
+    { x: -12, y: -14 },
+    { x: 12, y: -14 },
+    { x: 0, y: -18 },
+    { x: -15, y: 3 },
+    { x: 15, y: 3 },
+  ];
+  return (
+    <span className="relative inline-flex items-center justify-center">
+      <motion.span
+        className="inline-flex"
+        whileHover={reduced ? undefined : { scale: 1.25 }}
+        whileTap={reduced ? undefined : { scale: 1.45 }}
+        transition={springs.springBouncy}
+      >
+        {children}
+      </motion.span>
+      {!reduced && burstKey && burstKey > 0 ? (
+        <span key={burstKey} aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          {dirs.map((d, i) => (
+            <motion.span
+              key={i}
+              initial={{ opacity: 1, x: 0, y: 0, scale: 0.5 }}
+              animate={{ opacity: 0, x: d.x, y: d.y, scale: 1.1 }}
+              transition={{ duration: 0.5, ease: easings.easeOutExpo }}
+              className="absolute text-[9px] text-[#FF2385]"
+            >
+              ♥
+            </motion.span>
+          ))}
+        </span>
+      ) : null}
+    </span>
   );
 }
 

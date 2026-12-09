@@ -43,7 +43,7 @@ import {
   PurpleGiftBoxSvg,
 } from './GiftArtwork';
 import { Button, TransactionRow } from './ui/DesignSystem';
-import { CopyFeedbackButton, Counter, Floating, TiltCard } from './ui/MotionPrimitives';
+import { CopyFeedbackButton, Counter, Floating, HeartPopBurst, TiltCard } from './ui/MotionPrimitives';
 import { springs, usePrefersReducedMotion } from '../lib/animation';
 
 interface WalletScreenProps {
@@ -450,14 +450,9 @@ export function WalletScreen({
               data-testid="home-send-gift-btn"
               className="group h-12 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-pink-100 dark:border-pink-900/40 shadow-xs hover:border-[#FF2385]/50 flex items-center justify-center gap-2 text-sm font-bold text-[#1E1B4B] dark:text-white transition-colors cursor-pointer"
             >
-              <motion.span
-                className="inline-flex"
-                whileHover={{ scale: 1.2 }}
-                whileTap={{ scale: 1.35 }}
-                transition={springs.springBouncy}
-              >
+              <HeartPopBurst>
                 <Heart className="w-4 h-4 text-[#FF2385] fill-[#FF2385]" />
-              </motion.span>
+              </HeartPopBurst>
               <span>Show Love</span>
             </motion.button>
           </div>
