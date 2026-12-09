@@ -273,24 +273,27 @@ export function HoldToConfirmButton({
 }) {
   const reduced = usePrefersReducedMotion();
   const [holding, setHolding] = useState(false);
+  const [localDone, setLocalDone] = useState(false);
   const progress = useMotionValue(0);
   const animRef = useRef<ReturnType<typeof animate> | null>(null);
   const completedRef = useRef(false);
+
+  const isDone = succeeded || localDone;
 
   const cancelHold = useCallback(() => {
     setHolding(false);
     animRef.current?.stop();
     animRef.current = null;
     if (!completedRef.current) {
-      animate(progress, 0, { duration: reduced ? 0 : 0.18, ease: 'easeOut' });
+      animate(progress, 0, { duration: reduced ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] });
     }
   }, [progress, reduced]);
 
   const startHold = useCallback(() => {
-    if (disabled || loading || succeeded) return;
+    if (disabled || loading || isDone) return;
     completedRef.current = false;
     setHolding(true);
-    try { navigator.vibrate?.(8); } catch { /* noop */ }
+    try { navigator.vibrate?.(10); } catch { /* noop */ }
     animRef.current?.stop();
     const duration = reduced ? 0.15 : holdDurationMs / 1000;
     animRef.current = animate(progress, 1, {
@@ -299,11 +302,12 @@ export function HoldToConfirmButton({
       onComplete: () => {
         completedRef.current = true;
         setHolding(false);
-        try { navigator.vibrate?.([14, 24, 18]); } catch { /* noop */ }
+        setLocalDone(true);
+        try { navigator.vibrate?.([16, 24, 22]); } catch { /* noop */ }
         onConfirm();
       },
     });
-  }, [disabled, holdDurationMs, loading, onConfirm, progress, reduced, succeeded]);
+  }, [disabled, holdDurationMs, isDone, loading, onConfirm, progress, reduced]);
 
   useEffect(() => () => animRef.current?.stop(), []);
 
@@ -311,7 +315,7 @@ export function HoldToConfirmButton({
     <motion.button
       type="button"
       data-testid={testId}
-      disabled={disabled || loading || succeeded}
+      disabled={disabled || loading || isDone}
       onPointerDown={startHold}
       onPointerUp={cancelHold}
       onPointerLeave={cancelHold}
@@ -328,33 +332,52 @@ export function HoldToConfirmButton({
           cancelHold();
         }
       }}
-      whileTap={reduced || disabled || loading ? undefined : { scale: 0.98 }}
-      className={`relative overflow-hidden select-none min-h-[46px] px-5 rounded-2xl font-bold text-sm text-white cta-pink-surface shadow-[0_12px_28px_-10px_rgba(255,23,108,0.65)] disabled:opacity-55 disabled:pointer-events-none cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] ${className}`}
+      animate={
+        isDone
+          ? { scale: [1, 1.03, 1] }
+          : holding
+            ? { scale: 0.975 }
+            : { scale: 1 }
+      }
+      transition={springs.springSnappy}
+      className={`relative overflow-hidden select-none min-h-[48px] px-5 rounded-full font-bold text-sm text-white disabled:opacity-55 disabled:pointer-events-none cursor-pointer flex items-center justify-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] ${
+        isDone
+          ? 'bg-gradient-to-b from-[#16A34A] to-[#087F56] shadow-[0_12px_28px_-8px_rgba(8,127,86,0.6),inset_0_1px_1px_rgba(255,255,255,0.4)]'
+          : 'bg-gradient-to-b from-[#FF2E7E] to-[#D60A54] shadow-[0_14px_30px_-10px_rgba(255,23,108,0.7),inset_0_1px_1px_rgba(255,255,255,0.42)]'
+      } ${className}`}
     >
-      <motion.span
-        aria-hidden="true"
-        className="absolute inset-0 bg-white/25 origin-left pointer-events-none"
-        style={{ scaleX: progress }}
-      />
+      {/* Tactile liquid fill */}
+      {!isDone && (
+        <motion.span
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-white/30 via-white/25 to-white/40 origin-left pointer-events-none"
+          style={{ scaleX: progress }}
+        />
+      )}
       <span className="relative z-10 inline-flex items-center gap-2">
         {loading ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>{loadingLabel}</span>
           </>
-        ) : succeeded ? (
+        ) : isDone ? (
           <>
             <motion.span
-              initial={reduced ? false : { scale: 0.4, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
+              initial={reduced ? false : { scale: 0, rotate: -35 }}
+              animate={{ scale: 1, rotate: 0 }}
               transition={springs.springBouncy}
             >
-              <Check className="w-4 h-4 stroke-[2.75]" />
+              <Check className="w-4 h-4 stroke-[3]" />
             </motion.span>
             <span>{succeededLabel}</span>
           </>
         ) : (
-          <span>{holding ? holdingLabel : label}</span>
+          <>
+            <span>{holding ? holdingLabel : label}</span>
+            {holding && !reduced && (
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+            )}
+          </>
         )}
       </span>
     </motion.button>
@@ -362,7 +385,8 @@ export function HoldToConfirmButton({
 }
 
 /**
- * Animated paper receipt that prints/slides out smoothly on purchase or gift completion.
+ * Thermal printer-slot receipt animation: emerges realistically from a dark slot
+ * at 1.25s with paper texture, shadow depth, barcode, and serrated zigzag edge.
  */
 export function ReceiptPrintCard({
   children,
@@ -375,34 +399,50 @@ export function ReceiptPrintCard({
 }) {
   const reduced = usePrefersReducedMotion();
   return (
-    <motion.div
-      data-testid={testId}
-      initial={reduced ? false : { opacity: 0, y: -18, scaleY: 0.86 }}
-      animate={{ opacity: 1, y: 0, scaleY: 1 }}
-      transition={
-        reduced
-          ? { duration: 0 }
-          : { duration: 0.48, ease: easings.easeOutExpo }
-      }
-      style={{ transformOrigin: 'top center' }}
-      className={`relative rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[0_14px_34px_-14px_rgba(15,23,42,0.22)] overflow-hidden ${className}`}
-    >
+    <div data-testid={testId} className={`relative pt-2.5 ${className}`}>
+      {/* Recessed printer slot */}
       <div
         aria-hidden="true"
-        className="h-1.5 w-full bg-gradient-to-r from-[#FF176C] via-[#FF5EA4] to-[#7C3AED]"
+        className="relative z-20 mx-auto h-3.5 w-[96%] rounded-full bg-gradient-to-b from-zinc-950 via-zinc-800 to-zinc-700 shadow-[inset_0_3px_6px_rgba(0,0,0,0.85),0_1px_0_rgba(255,255,255,0.18)] border border-white/10"
       />
-      <div className="p-4 sm:p-5">{children}</div>
-      <div
-        aria-hidden="true"
-        className="h-2 w-full opacity-35"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 6px 0px, transparent 4px, var(--border-subtle) 4.5px, transparent 5px)',
-          backgroundSize: '12px 6px',
-          backgroundRepeat: 'repeat-x',
-        }}
-      />
-    </motion.div>
+      {/* Clip mask so paper feeds out from inside the slot */}
+      <div className="relative z-10 -mt-1.5 overflow-hidden px-1.5 pb-4">
+        <motion.div
+          initial={reduced ? false : { y: '-102%', opacity: 0.4 }}
+          animate={{ y: '0%', opacity: 1 }}
+          transition={
+            reduced
+              ? { duration: 0 }
+              : { duration: 1.25, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="relative rounded-b-sm bg-[#FCF9F2] dark:bg-[#191822] text-[var(--text-primary)] border-x border-t border-black/10 dark:border-white/10 shadow-[0_18px_36px_-12px_rgba(0,0,0,0.38)]"
+        >
+          {/* Subtle top slot shadow on the emerging paper */}
+          <div
+            aria-hidden="true"
+            className="h-3 w-full bg-gradient-to-b from-black/20 to-transparent pointer-events-none"
+          />
+          <div className="px-4 pb-3 pt-1 font-mono text-xs">{children}</div>
+          {/* Dashed thermal divider + mini barcode */}
+          <div className="px-4 pb-3 space-y-2">
+            <div className="border-t border-dashed border-black/20 dark:border-white/15" />
+            <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-secondary)]">
+              <span>SHOWMELOVE · VERIFIED</span>
+              <span className="tracking-widest">|||| ||| || ||||</span>
+            </div>
+          </div>
+          {/* Serrated zigzag paper edge */}
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full bg-[#FCF9F2] dark:bg-[#191822]"
+            style={{
+              clipPath:
+                'polygon(0% 0%, 3% 100%, 6% 0%, 9% 100%, 12% 0%, 15% 100%, 18% 0%, 21% 100%, 24% 0%, 27% 100%, 30% 0%, 33% 100%, 36% 0%, 39% 100%, 42% 0%, 45% 100%, 48% 0%, 51% 100%, 54% 0%, 57% 100%, 60% 0%, 63% 100%, 66% 0%, 69% 100%, 72% 0%, 75% 100%, 78% 0%, 81% 100%, 84% 0%, 87% 100%, 90% 0%, 93% 100%, 96% 0%, 100% 100%, 100% 0%)',
+            }}
+          />
+        </motion.div>
+      </div>
+    </div>
   );
 }
 
@@ -560,7 +600,7 @@ export function DisabledHintPill({
 }
 
 /**
- * Sticker peel badge that curls/peels into place on reveal or tap.
+ * 3D Sticker peel badge with glossy sheen sweep and perspective lift.
  */
 export function StickerPeelBadge({
   label = 'CLAIMED',
@@ -575,22 +615,34 @@ export function StickerPeelBadge({
     <motion.button
       type="button"
       onClick={() => setPeeled((p) => !p)}
-      initial={reduced ? false : { opacity: 0, scale: 0.72, rotate: -10, y: -6 }}
+      initial={reduced ? false : { opacity: 0, scale: 0.55, rotateX: 35, rotateZ: -14, y: -12 }}
       animate={{
         opacity: 1,
-        scale: peeled ? 1.06 : 1,
-        rotate: peeled ? -2 : -5,
-        y: 0,
+        scale: peeled ? 1.1 : 1,
+        rotateX: peeled ? 18 : 0,
+        rotateY: peeled ? -12 : 0,
+        rotateZ: peeled ? 2 : -4,
+        y: peeled ? -3 : 0,
       }}
-      whileHover={reduced ? undefined : { scale: 1.06, rotate: -2 }}
-      whileTap={reduced ? undefined : { scale: 0.96 }}
+      whileHover={reduced ? undefined : { scale: 1.08, rotateZ: 0, y: -2 }}
+      whileTap={reduced ? undefined : { scale: 0.94 }}
       transition={springs.springBouncy}
-      className={`relative inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-[#FF176C] to-[#7C3AED] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-[0_8px_18px_-6px_rgba(255,23,108,0.65)] cursor-pointer select-none ${className}`}
+      style={{ transformPerspective: 500, transformStyle: 'preserve-3d' }}
+      className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full bg-gradient-to-br from-[#FF2A85] via-[#E10B5C] to-[#7C3AED] px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-[0_12px_24px_-6px_rgba(255,23,108,0.65),inset_0_1px_1px_rgba(255,255,255,0.55)] cursor-pointer select-none ${className}`}
     >
-      <span>{label}</span>
+      {!reduced && (
+        <motion.span
+          aria-hidden="true"
+          initial={{ x: '-120%' }}
+          animate={{ x: '220%' }}
+          transition={{ duration: 1.4, delay: 0.35, ease: 'easeInOut' }}
+          className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent skew-x-[-20deg] pointer-events-none"
+        />
+      )}
+      <span className="relative z-10">{label}</span>
       <span
         aria-hidden="true"
-        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-white/40 rounded-tl-md"
+        className="absolute bottom-0 right-1 w-3 h-3 bg-white/45 rounded-tl-md shadow-sm"
         style={{ clipPath: 'polygon(100% 0, 0 100%, 100% 100%)' }}
       />
     </motion.button>

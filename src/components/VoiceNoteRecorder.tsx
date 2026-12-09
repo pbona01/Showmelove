@@ -334,24 +334,36 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
 
       {recordingState === 'recording' ? (
         <div className="space-y-3">
-          <div className="flex items-center gap-3.5">
-            <div className="relative flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-4">
+            <div className="relative flex items-center justify-center shrink-0 w-16 h-16">
               {!reducedMotion && (
                 <>
+                  {/* Outer concentric sound-wave ripple */}
                   <motion.span
                     aria-hidden="true"
-                    className="absolute inset-[-10px] rounded-full bg-gradient-to-tr from-[#FF176C]/40 via-[#FF66A8]/35 to-[#7C3AED]/40 blur-md pointer-events-none"
+                    className="absolute inset-0 rounded-full border border-[#FF2E7E]/45 pointer-events-none"
                     animate={{
-                      scale: [1, 1.18 + micLevel * 0.45, 1.05],
-                      opacity: [0.55, 0.9, 0.55],
+                      scale: [1, 1.55 + micLevel * 0.45],
+                      opacity: [0.65, 0],
                     }}
-                    transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
+                    transition={{ duration: 1.4, repeat: Infinity, ease: 'easeOut' }}
                   />
+                  {/* Swirling plasma sphere */}
                   <motion.span
                     aria-hidden="true"
-                    className="absolute inset-[-4px] rounded-full border border-[#FF176C]/50 pointer-events-none"
-                    animate={{ scale: 1 + micLevel * 0.35 }}
-                    transition={{ duration: 0.08 }}
+                    className="absolute inset-1 rounded-full blur-md pointer-events-none"
+                    style={{
+                      background:
+                        'conic-gradient(from 0deg, #FF176C, #7C3AED, #38BDF8, #FF5EA4, #FF176C)',
+                    }}
+                    animate={{
+                      rotate: 360,
+                      scale: 1.05 + micLevel * 0.35,
+                    }}
+                    transition={{
+                      rotate: { duration: 4.5, repeat: Infinity, ease: 'linear' },
+                      scale: { duration: 0.12 },
+                    }}
                   />
                 </>
               )}
@@ -359,9 +371,9 @@ export function VoiceNoteRecorder({ value, onChange }: VoiceNoteRecorderProps) {
                 type="button"
                 onClick={stopRecording}
                 aria-label="Stop recording"
-                className="relative z-10 w-12 h-12 rounded-full cta-pink-surface text-white flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(255,23,108,0.55)] cursor-pointer"
+                className="relative z-10 w-12 h-12 rounded-full bg-gradient-to-b from-[#FF2E7E] via-[#D60A54] to-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow-[0_8px_28px_rgba(255,23,108,0.65),inset_0_2px_4px_rgba(255,255,255,0.5)] cursor-pointer"
               >
-                <Square className="w-4 h-4 fill-current" />
+                <Square className="w-4 h-4 fill-current drop-shadow-sm" />
               </button>
             </div>
 
