@@ -406,7 +406,7 @@ function ShowmeloveShell() {
   const initials = isSignedIn ? getProfileInitials(state.signedInName) : '';
 
   return (
-    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col transition-colors">
+    <div className="min-h-dvh bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col transition-colors">
       {/* Compact Apple-Level Top Bar: Wordmark + Desktop Nav + Notification Bell & Profile Avatar */}
       <header className="sticky top-0 z-30 h-14 bg-[var(--nav-glass)] backdrop-blur-xl border-b border-[var(--border-subtle)]">
         <div className="max-w-4xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
@@ -529,7 +529,7 @@ function ShowmeloveShell() {
       </header>
 
       {/* Centered App Canvas with Smooth Framer Motion Page Transitions */}
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-24 md:pb-12">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-28 md:pb-12">
         <AnimatePresence mode="wait" initial={false}>
           <PageTransition key={route.page} type="shared-axis">
             <StaggerContainer delay={0} stagger={0.12}>
@@ -636,11 +636,11 @@ function ShowmeloveShell() {
         </AnimatePresence>
       </main>
 
-      {/* Persistent Mobile Bottom Navigation with Soft Pink/Purple Active Glow */}
-      {/* Mobile Bottom Navigation matching Image 1: Home, Top Leaderboard, Floating Center Send, Inbox, Profile */}
+      {/* Persistent Mobile Bottom Navigation pinned to iOS/Android bottom safe area */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-[var(--nav-glass)] backdrop-blur-xl border-t border-[var(--border-subtle)] grid grid-cols-5 items-center px-1 pb-safe"
+        style={{ transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' }}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[4rem] bg-[var(--nav-glass)] backdrop-blur-xl border-t border-[var(--border-subtle)] grid grid-cols-5 items-center px-1 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))]"
       >
         <button
           type="button"

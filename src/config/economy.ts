@@ -24,9 +24,9 @@ export const ECONOMY_CONFIG = {
    * Only withdrawals strictly above ₦2,000,000 require manual Super Admin approval.
    */
   HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA: 2_000_000,
-  /** Payout processing copy reflecting demo / production policy */
+  /** Payout processing copy reflecting production policy */
   PAYOUT_PROCESSING_COPY:
-    'Demo requests start as Pending and settle immediately when approved. Standard Nigerian bank transfers clear within 1–2 business days.',
+    'Sprays and gifts settle into your Withdrawable Balance on the next working day (Mon–Fri). Standard Nigerian bank transfers clear within 1–2 business days.',
   /** Minimum allowed gift value in Naira (10 Love Coins) */
   MIN_GIFT_NAIRA: 10,
   /** Maximum allowed gift value in Naira */
@@ -186,9 +186,42 @@ export function calculateCheckoutSummary(giftAmountNaira: number): CheckoutSumma
     recipientEarningsNaira,
     platformFeePercent,
     creatorSharePercent,
-    feePercentLabel: `${feePctStr}% demo fee`,
+    feePercentLabel: `${feePctStr}% platform fee`,
     conversionLabel: 'All gift values are shown in Love Coins',
   };
+}
+
+/**
+ * Computes the next working day (Mon–Fri, Africa/Lagos UTC+1) 00:00 timestamp
+ * for a given ISO creation timestamp.
+ * - Mon–Thu -> next calendar day at 00:00 WAT
+ * - Fri/Sat/Sun -> next Monday at 00:00 WAT
+ */
+export function getNextWorkingDayTimestamp(createdAtIso: string): number {
+  const createdMs = new Date(createdAtIso).getTime();
+  if (!Number.isFinite(createdMs)) return Date.now();
+  const watOffsetMs = 60 * 60 * 1000; // UTC+1 (Africa/Lagos)
+  const watDate = new Date(createdMs + watOffsetMs);
+  const dow = watDate.getUTCDay(); // 0=Sun .. 6=Sat
+  let daysToAdd = 1;
+  if (dow === 5) daysToAdd = 3; // Friday -> Monday
+  else if (dow === 6) daysToAdd = 2; // Saturday -> Monday
+  else if (dow === 0) daysToAdd = 1; // Sunday -> Monday
+  const targetMidnightWat = Date.UTC(
+    watDate.getUTCFullYear(),
+    watDate.getUTCMonth(),
+    watDate.getUTCDate() + daysToAdd,
+    0,
+    0,
+    0,
+    0,
+  );
+  return targetMidnightWat - watOffsetMs;
+}
+
+export function isSettledByNextWorkingDay(createdAtIso: string, nowIso?: string): boolean {
+  const nowMs = nowIso ? new Date(nowIso).getTime() : Date.now();
+  return nowMs >= getNextWorkingDayTimestamp(createdAtIso);
 }
 
 export function calculateWithdrawalSummary(grossAmountNaira: number): WithdrawalSummary {

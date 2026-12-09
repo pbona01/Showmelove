@@ -69,6 +69,7 @@ export interface SentGift {
   snapshot: GiftSnapshot;
   revealedAt?: string;
   claimedAt?: string;
+  settledToWalletAt?: string;
   claimedByEmail?: string;
   isBundledSample?: boolean;
 }
@@ -115,7 +116,7 @@ export interface SprayTransaction {
 export interface EarningsTransaction {
   id: string;
   createdAt: string;
-  type: 'claim' | 'payout_reserve' | 'payout_complete' | 'payout_refund';
+  type: 'claim' | 'pending_spray' | 'pending_gift' | 'settlement' | 'payout_reserve' | 'payout_complete' | 'payout_refund';
   amountNaira: number;
   description: string;
   relatedId?: string;
@@ -151,6 +152,7 @@ export interface PayoutRequest {
 export interface WalletState {
   loveCoinsBalance: number;
   availableEarningsNaira: number;
+  pendingEarningsNaira?: number;
   reservedEarningsNaira: number;
   coinTransactions: CoinTransaction[];
   earningsTransactions: EarningsTransaction[];

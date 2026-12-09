@@ -78,6 +78,7 @@ import {
   markGiftRevealed,
   requestWithdrawal,
   resolveWithdrawal,
+  settleDuePendingEarnings,
   settleLoveCoinSpray,
 } from './giftRules';
 
@@ -195,7 +196,7 @@ test('claiming verifies recipient email, handles wrong recipient, and prevents d
     initial,
     'sample',
     'ADA@showmelove.ng',
-    '2026-11-16T11:01:00.000Z',
+    '2026-11-17T11:01:00.000Z',
   );
   assert.equal(firstClaim.ok, true);
   assert.equal(firstClaim.status, 'claimed_now');
@@ -208,7 +209,7 @@ test('claiming verifies recipient email, handles wrong recipient, and prevents d
     firstClaim.nextState,
     'sample',
     'ada@showmelove.ng',
-    '2026-11-16T11:02:00.000Z',
+    '2026-11-17T11:02:00.000Z',
   );
   assert.equal(secondClaim.ok, true);
   assert.equal(secondClaim.status, 'already_claimed');
@@ -390,7 +391,7 @@ test('promise card sender default never uses signed-in recipient name', () => {
 
 
 test('settleLoveCoinSpray requires a distinct recipient and never makes received sprays spendable', () => {
-  const initial = createInitialStoreState();
+  const initial = createTestStoreState();
   const senderEmail = 'pbona717@gmail.com';
   const startBal = initial.walletsByEmail[senderEmail]?.loveCoinsBalance ?? 500000;
 
@@ -444,6 +445,57 @@ test('settleLoveCoinSpray requires a distinct recipient and never makes received
     grossCoins: ECONOMY_CONFIG.MAX_SPRAY_COINS + 1,
   });
   assert.equal(resOver.ok, false);
+});
+
+test('sprays accumulate in pending balance and both sprays and unopened gifts settle on next working day', () => {
+  const initial = createTestStoreState();
+  const adaStartAvail = initial.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira;
+  // Friday Nov 20, 2026 14:00 UTC -> next working day is Monday Nov 23, 2026 00:00 WAT (Nov 22 23:00 UTC)
+  const fridayTs = '2026-11-20T14:00:00.000Z';
+
+  // 1. Spray 1000 coins to Ada on Friday -> 970 coins go to Pending Balance (not withdrawable yet)
+  const sprayed = settleLoveCoinSpray(initial, {
+    id: 'spray_fri_1',
+    createdAt: fridayTs,
+    senderEmail: 'tunde@showmelove.ng',
+    recipientEmail: 'ada@showmelove.ng',
+    layoutId: 'classic',
+    grossCoins: 1000,
+  });
+  assert.equal(sprayed.ok, true);
+  assert.equal(sprayed.nextState.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 970);
+  assert.equal(sprayed.nextState.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira, adaStartAvail);
+
+  // 2. Send a gift of 2000 to Ada on Friday (she does NOT open it)
+  const gifted = createPaidGiftIdempotent(sprayed.nextState, {
+    checkoutAttemptId: 'chk_fri_gift_1',
+    giftId: 'gift_fri_1',
+    createdAt: fridayTs,
+    catalogItem: initial.catalog[0],
+    senderName: 'Tunde',
+    senderEmail: 'tunde@showmelove.ng',
+    recipientName: 'Adaeze',
+    recipientEmail: 'ada@showmelove.ng',
+    promiseText: 'Happy Friday!',
+    emote: 'heart-burst',
+    amountNaira: 2000,
+    hasVoiceNote: false,
+    voiceNoteSource: 'none',
+    paymentMode: 'flutterwave_guest',
+  });
+  assert.equal(gifted.ok, true);
+  // 2000 * (1 - 0.085) = 1830; Pending = 970 + 1830 = 2800
+  assert.equal(gifted.nextState.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 2800);
+
+  // 3. On Saturday (weekend), Friday's spray + gift are still NOT settled (only prior Nov 16 gifts settle)
+  const saturday = settleDuePendingEarnings(gifted.nextState, '2026-11-21T12:00:00.000Z');
+  assert.equal(saturday.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 2800);
+  assert.equal(saturday.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira, adaStartAvail + 10000);
+
+  // 4. On Monday (next working day), BOTH Friday's spray + unopened gift settle automatically!
+  const monday = settleDuePendingEarnings(saturday, '2026-11-23T08:00:00.000Z');
+  assert.equal(monday.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 0);
+  assert.equal(monday.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira, adaStartAvail + 10000 + 2800);
 });
 
 test('security: anti-self-gifting blocks sending a gift to oneself and blocks sender from claiming own gift', () => {

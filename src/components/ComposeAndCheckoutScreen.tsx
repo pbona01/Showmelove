@@ -1060,7 +1060,7 @@ export function ComposeAndCheckoutScreen({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold text-[#E61472] dark:text-[#FF4F9A]">
-                Simulated checkout · No real charge
+                Secure Showmelove checkout
               </p>
               <h1
                 ref={stepHeadingRef}
@@ -1262,13 +1262,6 @@ export function ComposeAndCheckoutScreen({
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Paystack Checkout</span>
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => finalizeGiftOrder('flutterwave_guest')}
-                  >
-                    <span>Complete with Demo Gift</span>
-                  </Button>
                 </div>
               </div>
             )}
@@ -1417,11 +1410,11 @@ export function ComposeAndCheckoutScreen({
 
           <div className="rounded-2xl bg-[var(--bg-raised)] border border-[var(--border-subtle)] p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed">
             <strong className="text-[var(--text-primary)]">
-              {isSupabaseConfigured ? 'Cross-device sync:' : 'Local demo storage:'}
+              {isSupabaseConfigured ? 'Cross-device sync:' : 'Saved to Inbox:'}
             </strong>{' '}
             {isSupabaseConfigured
-              ? 'Gift metadata synced for cross-device link opening.'
-              : 'Created links and voice notes are saved in this browser and tracked under Inbox → Sent.'}
+              ? 'Gift link synced across devices and settles to recipient balance on the next working day.'
+              : 'Created gift links are tracked under Inbox → Sent and settle on the next working day.'}
           </div>
 
           <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">

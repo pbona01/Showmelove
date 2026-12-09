@@ -27,10 +27,13 @@ import {
   normalizeEmail,
   requestWithdrawal,
   resolveWithdrawal,
+  settleDuePendingEarnings,
+  settleLoveCoinSpray,
   type ClaimResult,
   type ComposeGiftDraft,
   type CheckoutResult,
 } from '../services/giftRules';
+import { isSettledByNextWorkingDay } from '../config/economy';
 import { showmeloveStorage } from '../services/storage';
 import { audioStorage } from '../services/audioStorage';
 import { cacheUsername, cachedUsername } from '../services/usernameCache';
@@ -158,6 +161,10 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         let balanceChanged = false;
         let nextLoveCoins = current.loveCoinsBalance;
         let nextEarnings = current.availableEarningsNaira;
+        let nextPending = current.pendingEarningsNaira ?? 0;
+        const nextCoinTx = [...current.coinTransactions];
+        const nextEarnTx = [...current.earningsTransactions];
+
         // 1. Sync live wallet balance from Supabase wallets table
         if (supabase && targetUserId) {
           // This idempotent database operation makes earnings available only
@@ -187,14 +194,22 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
             .order('created_at', { ascending: false })
             .limit(100);
           if (sprayRows) {
-            setSprayEarnings(sprayRows.map((row) => ({
+            const mapped = sprayRows.map((row) => ({
               reference: String(row.reference),
               layoutId: String(row.layout_id),
               netCoins: Number(row.net_coins),
               createdAt: String(row.created_at),
               availableAt: String(row.available_at),
               releasedAt: row.released_at ? String(row.released_at) : null,
-            })));
+            }));
+            setSprayEarnings(mapped);
+            const serverPendingSprays = mapped
+              .filter((row) => !row.releasedAt)
+              .reduce((sum, row) => sum + row.netCoins, 0);
+            if (serverPendingSprays !== nextPending) {
+              nextPending = serverPendingSprays;
+              balanceChanged = true;
+            }
           }
         }
 
@@ -207,25 +222,53 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               nextGifts = [gift, ...nextGifts];
               balanceChanged = true;
 
-              // Incoming gifts appear in the inbox. A verified server
-              // settlement, not discovery of a gift link, credits earnings.
+              const txId = `etx_gift_${gift.id}`;
+              if (!nextEarnTx.some((t) => t.relatedId === gift.id)) {
+                const giftCoins = gift.recipientEarningsNaira || Math.floor(gift.amountNaira * 0.915);
+                if (gift.settledToWalletAt || isSettledByNextWorkingDay(gift.createdAt)) {
+                  nextEarnings += giftCoins;
+                  nextEarnTx.unshift({
+                    id: txId,
+                    createdAt: gift.createdAt,
+                    type: 'settlement',
+                    amountNaira: giftCoins,
+                    description: `Settled ${gift.snapshot.name} from ${gift.senderName}`,
+                    relatedId: gift.id,
+                  });
+                } else {
+                  nextPending += giftCoins;
+                  nextEarnTx.unshift({
+                    id: txId,
+                    createdAt: gift.createdAt,
+                    type: 'pending_gift',
+                    amountNaira: giftCoins,
+                    description: `Gift from ${gift.senderName} · settles next working day`,
+                    relatedId: gift.id,
+                  });
+                }
+              }
             }
           }
         }
 
-        if (balanceChanged || nextGifts.length !== prev.gifts.length) {
-          commitNext({
-            ...prev,
-            gifts: nextGifts,
-            walletsByEmail: {
-              ...prev.walletsByEmail,
-              [normEmail]: {
-                ...current,
-                loveCoinsBalance: nextLoveCoins,
-                availableEarningsNaira: nextEarnings,
-              },
+        const updatedState = settleDuePendingEarnings({
+          ...prev,
+          gifts: nextGifts,
+          walletsByEmail: {
+            ...prev.walletsByEmail,
+            [normEmail]: {
+              ...current,
+              loveCoinsBalance: nextLoveCoins,
+              availableEarningsNaira: nextEarnings,
+              pendingEarningsNaira: nextPending,
+              coinTransactions: nextCoinTx,
+              earningsTransactions: nextEarnTx,
             },
-          });
+          },
+        });
+
+        if (balanceChanged || nextGifts.length !== prev.gifts.length || updatedState !== prev) {
+          commitNext(updatedState);
         }
       } catch {
         // Fallback gracefully

@@ -448,6 +448,29 @@ export function WalletScreen({
             </button>
           </div>
 
+          {/* Pending Balance (Sprays & today's Gifts settling on next working day) */}
+          {(currentWallet.pendingEarningsNaira ?? 0) > 0 && (
+            <div
+              className="rounded-2xl bg-amber-500/10 dark:bg-amber-950/30 p-3 flex items-center justify-between gap-3 border border-amber-500/30 shadow-xs"
+              data-testid="wallet-pending-earnings-card"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-xl">⏳</span>
+                <div className="min-w-0">
+                  <p className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-300">
+                    Pending Balance · Settles Next Working Day
+                  </p>
+                  <p className="text-base font-black tabular-nums text-[var(--text-primary)]" data-testid="wallet-pending-earnings">
+                    {formatNaira(currentWallet.pendingEarningsNaira ?? 0)}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                Sprays &amp; Gifts
+              </span>
+            </div>
+          )}
+
           {/* If user has redeemable earnings, show purple earnings bar/banner */}
           {currentWallet.availableEarningsNaira > 0 && (
             <div
@@ -500,15 +523,7 @@ export function WalletScreen({
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-rose-400 to-indigo-500 p-0.5 shrink-0 shadow-2xs">
                       <div className="w-full h-full rounded-full bg-white dark:bg-slate-900 flex items-center justify-center overflow-hidden">
-                        <img
-                          src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80"
-                          alt="Activity user"
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display = 'none';
-                          }}
-                        />
-                        <Heart className="w-4 h-4 text-[#FF2385] fill-[#FF2385]" />
+                        <GoldLoveCoinSvg className="w-7 h-7" />
                       </div>
                     </div>
                     <div className="min-w-0">

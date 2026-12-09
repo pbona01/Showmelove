@@ -321,11 +321,11 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
           </div>
         </section>
 
-        {/* Payment Summary & Simulated Checkout Status */}
+        {/* Payment Summary & Checkout Status */}
         <aside className="lg:col-span-5 apple-card rounded-[28px] p-5 sm:p-6 space-y-4">
           <div className="space-y-1">
             <p className="text-xs font-semibold text-[#8439D5] dark:text-[#A855F7]">
-              Simulated checkout · No real card charged
+              {isSupabaseAuthConfigured ? 'Secure Paystack checkout' : 'Instant wallet checkout'}
             </p>
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
               Order summary

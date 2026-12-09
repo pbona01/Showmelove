@@ -7,6 +7,7 @@ import {
   ECONOMY_CONFIG,
   formatCoins,
   formatNaira,
+  isSettledByNextWorkingDay,
   validateGiftAmount,
 } from '../config/economy';
 import type {
@@ -100,22 +101,23 @@ export function settleLoveCoinSpray(
     },
   };
 
-  // Spray proceeds are pending withdrawal earnings on the server. Never add
-  // them to spendable gifting coins in the browser.
+  // Spray proceeds are pending withdrawal earnings until the next working day.
+  // Never add them to spendable gifting coins in the browser.
   const recipient = ensureWallet(nextWallets, recipientEmail);
   nextWallets[recipientEmail] = {
-      ...recipient,
-      earningsTransactions: [
-        {
-          id: `ctx_${input.id}_receive`,
-          createdAt: input.createdAt,
-          type: 'claim' as const,
-          amountNaira: 0,
-          description: `${formatCoins(recipientCoins)} from ${input.layoutId.toUpperCase()} spray pending settlement`,
-          relatedId: input.id,
-        },
-        ...recipient.earningsTransactions,
-      ],
+    ...recipient,
+    pendingEarningsNaira: (recipient.pendingEarningsNaira ?? 0) + recipientCoins,
+    earningsTransactions: [
+      {
+        id: `etx_${input.id}_pending_spray`,
+        createdAt: input.createdAt,
+        type: 'pending_spray' as const,
+        amountNaira: recipientCoins,
+        description: `Pending spray (${input.layoutId.toUpperCase()}) · settles next working day`,
+        relatedId: input.id,
+      },
+      ...recipient.earningsTransactions,
+    ],
   };
 
   return {
@@ -197,33 +199,21 @@ export function ensureWallet(
   email: string,
 ): WalletState {
   const key = normalizeEmail(email);
-  if (key === 'pbona717@gmail.com' && !walletsByEmail[key]) {
+  const existing = walletsByEmail[key];
+  if (existing) {
     return {
-      loveCoinsBalance: 500000,
-      availableEarningsNaira: 0,
-      reservedEarningsNaira: 0,
-      coinTransactions: [
-        {
-          id: 'ctx_pbona_grant',
-          createdAt: '2026-11-23T12:00:00.000Z',
-          type: 'seed',
-          coinsDelta: 500000,
-          amountNaira: 500000,
-          description: 'Love Coin Credit (500,000 Coins)',
-        },
-      ],
-      earningsTransactions: [],
+      ...existing,
+      pendingEarningsNaira: existing.pendingEarningsNaira ?? 0,
     };
   }
-  return (
-    walletsByEmail[key] ?? {
-      loveCoinsBalance: 0,
-      availableEarningsNaira: 0,
-      reservedEarningsNaira: 0,
-      coinTransactions: [],
-      earningsTransactions: [],
-    }
-  );
+  return {
+    loveCoinsBalance: 0,
+    availableEarningsNaira: 0,
+    pendingEarningsNaira: 0,
+    reservedEarningsNaira: 0,
+    coinTransactions: [],
+    earningsTransactions: [],
+  };
 }
 
 export function createGiftSnapshot(
@@ -415,6 +405,27 @@ export function createPaidGiftIdempotent(
     snapshot: createGiftSnapshot(draft.catalogItem, summary.amountPaidNaira),
   };
 
+  // Credit recipient's Pending Balance so gifts reflect on their balance and settle on next working day
+  const recipientKey = normalizeEmail(draft.recipientEmail);
+  if (recipientKey) {
+    const recWallet = ensureWallet(wallets, recipientKey);
+    wallets[recipientKey] = {
+      ...recWallet,
+      pendingEarningsNaira: (recWallet.pendingEarningsNaira ?? 0) + guestSettlement.recipientCoins,
+      earningsTransactions: [
+        {
+          id: `etx_gift_${draft.giftId}`,
+          createdAt: draft.createdAt,
+          type: 'pending_gift',
+          amountNaira: guestSettlement.recipientCoins,
+          description: `Gift from ${gift.senderName} · settles next working day`,
+          relatedId: draft.giftId,
+        },
+        ...recWallet.earningsTransactions,
+      ],
+    };
+  }
+
   return {
     ok: true,
     gift,
@@ -587,31 +598,43 @@ export function claimGiftIdempotent(
     };
   }
 
+  const isDueForSettlement = isSettledByNextWorkingDay(gift.createdAt, claimedAt);
+  const shouldSettleNow = !gift.settledToWalletAt && isDueForSettlement;
+
   const updatedGift: SentGift = {
     ...gift,
     claimedAt,
     claimedByEmail: normalizedClaimer,
+    settledToWalletAt: shouldSettleNow ? claimedAt : gift.settledToWalletAt,
   };
 
   const nextGifts = [...state.gifts];
   nextGifts[giftIndex] = updatedGift;
 
   const wallet = ensureWallet(state.walletsByEmail, normalizedClaimer);
-  const nextWallet: WalletState = {
-    ...wallet,
-    availableEarningsNaira: wallet.availableEarningsNaira + gift.recipientEarningsNaira,
-    earningsTransactions: [
-      {
-        id: `etx_claim_${gift.id}`,
-        createdAt: claimedAt,
-        type: 'claim',
-        amountNaira: gift.recipientEarningsNaira,
-        description: `Claimed ${gift.snapshot.name} from ${gift.senderName}`,
-        relatedId: gift.id,
-      },
-      ...wallet.earningsTransactions,
-    ],
-  };
+  const alreadyInPending = wallet.earningsTransactions.some(
+    (tx) => tx.type === 'pending_gift' && tx.relatedId === gift.id,
+  );
+  const nextWallet: WalletState = shouldSettleNow
+    ? {
+        ...wallet,
+        availableEarningsNaira: wallet.availableEarningsNaira + gift.recipientEarningsNaira,
+        pendingEarningsNaira: alreadyInPending
+          ? Math.max(0, (wallet.pendingEarningsNaira ?? 0) - gift.recipientEarningsNaira)
+          : (wallet.pendingEarningsNaira ?? 0),
+        earningsTransactions: [
+          {
+            id: `etx_claim_${gift.id}`,
+            createdAt: claimedAt,
+            type: 'claim',
+            amountNaira: gift.recipientEarningsNaira,
+            description: `Settled ${gift.snapshot.name} from ${gift.senderName}`,
+            relatedId: gift.id,
+          },
+          ...wallet.earningsTransactions,
+        ],
+      }
+    : wallet;
 
   return {
     ok: true,
@@ -625,6 +648,99 @@ export function claimGiftIdempotent(
         [normalizedClaimer]: nextWallet,
       },
     },
+  };
+}
+
+/**
+ * Automatically settles all due Gifts (even if unopened) and Pending Sprays
+ * whose createdAt has reached the next working day (Mon–Fri WAT).
+ */
+export function settleDuePendingEarnings(
+  state: ShowmeloveStoreState,
+  nowIso: string = new Date().toISOString(),
+): ShowmeloveStoreState {
+  let changed = false;
+  const nextWallets = { ...state.walletsByEmail };
+
+  const nextGifts = state.gifts.map((gift) => {
+    if (gift.settledToWalletAt || !gift.recipientEmail) return gift;
+    if (!isSettledByNextWorkingDay(gift.createdAt, nowIso)) return gift;
+
+    const recipientKey = normalizeEmail(gift.recipientEmail);
+    const wallet = ensureWallet(nextWallets, recipientKey);
+    const alreadyInPending = wallet.earningsTransactions.some(
+      (tx) => tx.type === 'pending_gift' && tx.relatedId === gift.id,
+    );
+
+    nextWallets[recipientKey] = {
+      ...wallet,
+      availableEarningsNaira: wallet.availableEarningsNaira + gift.recipientEarningsNaira,
+      pendingEarningsNaira: alreadyInPending
+        ? Math.max(0, (wallet.pendingEarningsNaira ?? 0) - gift.recipientEarningsNaira)
+        : (wallet.pendingEarningsNaira ?? 0),
+      earningsTransactions: [
+        {
+          id: `etx_auto_gift_${gift.id}`,
+          createdAt: nowIso,
+          type: 'settlement',
+          amountNaira: gift.recipientEarningsNaira,
+          description: `Next-working-day settlement for ${gift.snapshot.name}`,
+          relatedId: gift.id,
+        },
+        ...wallet.earningsTransactions,
+      ],
+    };
+    changed = true;
+    return {
+      ...gift,
+      settledToWalletAt: nowIso,
+      claimedAt: gift.claimedAt ?? nowIso,
+      claimedByEmail: gift.claimedByEmail ?? recipientKey,
+    };
+  });
+
+  // Settle due pending sprays per wallet
+  for (const emailKey of Object.keys(nextWallets)) {
+    const wallet = ensureWallet(nextWallets, emailKey);
+    const settledIds = new Set(
+      wallet.earningsTransactions
+        .filter((tx) => tx.type === 'settlement' && tx.relatedId)
+        .map((tx) => tx.relatedId!),
+    );
+    const dueSprays = wallet.earningsTransactions.filter(
+      (tx) =>
+        tx.type === 'pending_spray' &&
+        tx.relatedId &&
+        !settledIds.has(tx.relatedId) &&
+        isSettledByNextWorkingDay(tx.createdAt, nowIso),
+    );
+    if (dueSprays.length === 0) continue;
+
+    const totalSpraySettled = dueSprays.reduce((sum, tx) => sum + tx.amountNaira, 0);
+    nextWallets[emailKey] = {
+      ...wallet,
+      availableEarningsNaira: wallet.availableEarningsNaira + totalSpraySettled,
+      pendingEarningsNaira: Math.max(0, (wallet.pendingEarningsNaira ?? 0) - totalSpraySettled),
+      earningsTransactions: [
+        ...dueSprays.map((sp) => ({
+          id: `etx_auto_spray_${sp.relatedId}`,
+          createdAt: nowIso,
+          type: 'settlement' as const,
+          amountNaira: sp.amountNaira,
+          description: 'Next-working-day spray settlement',
+          relatedId: sp.relatedId,
+        })),
+        ...wallet.earningsTransactions,
+      ],
+    };
+    changed = true;
+  }
+
+  if (!changed) return state;
+  return {
+    ...state,
+    gifts: nextGifts,
+    walletsByEmail: nextWallets,
   };
 }
 
