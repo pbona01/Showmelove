@@ -23,6 +23,7 @@ import {
 } from '../config/economy';
 import { NIGERIAN_BANKS, findBankByName, findBankByCode } from '../config/banks';
 import { useShowmelove } from '../context/ShowmeloveContext';
+import { supabase } from '../lib/supabase';
 import { PurpleGiftBoxSvg } from './GiftArtwork';
 import { BottomSheet, Button, InputField } from './ui/DesignSystem';
 import {
@@ -189,23 +190,47 @@ export function WithdrawScreen({
 
     const isAbove2M = parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA;
 
-    // For withdrawals <= 2M, execute automated instant transfer immediately (no admin approval needed)
+    // For withdrawals <= 2M, execute authenticated Paystack transfer and check real status
     if (!isAbove2M && res.payoutId) {
       try {
-        await fetch('/api/paystack/transfer', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            payoutId: res.payoutId,
-            amountNaira: summary.netReceivedNaira,
-            accountNumber: accountNumber.trim(),
-            bankCode: bankCode,
-            accountName: accountName.trim(),
-            recipientEmail: state.signedInEmail,
-          }),
-        });
+        const sessionRes = supabase ? await supabase.auth.getSession() : null;
+        const accessToken = sessionRes?.data?.session?.access_token;
+        if (accessToken) {
+          const transferRes = await fetch('/api/paystack/transfer', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              payoutId: res.payoutId,
+              amountNaira: summary.netReceivedNaira,
+              accountNumber: accountNumber.trim(),
+              bankCode: bankCode,
+              bankName: bankName.trim(),
+              accountName: accountName.trim(),
+            }),
+          });
+          const transferData = (await transferRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            error?: string;
+          };
+          if (!transferRes.ok || !transferData.ok) {
+            const failMsg = transferData.error || 'Paystack transfer failed. Your balance has been refunded.';
+            resolvePayout(res.payoutId, 'failed', failMsg);
+            setError(failMsg);
+            setConfirming(false);
+            setIsSubmittingWithdrawal(false);
+            return;
+          }
+        }
       } catch {
-        // Continue with local settlement
+        const failMsg = 'Network error contacting payout service. Your balance has been refunded.';
+        resolvePayout(res.payoutId, 'failed', failMsg);
+        setError(failMsg);
+        setConfirming(false);
+        setIsSubmittingWithdrawal(false);
+        return;
       }
       resolvePayout(res.payoutId, 'completed');
     }
