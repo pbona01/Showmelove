@@ -172,7 +172,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
           await supabase.rpc('release_matured_spray_earnings');
           const { data: walletData, error } = await supabase
             .from('wallets')
-            .select('love_coins_balance,withdrawable_gift_coins_balance')
+            .select('love_coins_balance,withdrawable_gift_coins_balance,pending_withdrawable_coins_balance')
             .eq('user_id', targetUserId)
             .maybeSingle();
 
@@ -184,6 +184,11 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
             if (typeof walletData.withdrawable_gift_coins_balance === 'number' &&
                 current.availableEarningsNaira !== walletData.withdrawable_gift_coins_balance) {
               nextEarnings = walletData.withdrawable_gift_coins_balance;
+              balanceChanged = true;
+            }
+            if (typeof walletData.pending_withdrawable_coins_balance === 'number' &&
+                walletData.pending_withdrawable_coins_balance > nextPending) {
+              nextPending = walletData.pending_withdrawable_coins_balance;
               balanceChanged = true;
             }
           }
@@ -206,8 +211,9 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
             const serverPendingSprays = mapped
               .filter((row) => !row.releasedAt)
               .reduce((sum, row) => sum + row.netCoins, 0);
-            if (serverPendingSprays !== nextPending) {
-              nextPending = serverPendingSprays;
+            const effectivePending = Math.max(nextPending, serverPendingSprays);
+            if (effectivePending !== nextPending) {
+              nextPending = effectivePending;
               balanceChanged = true;
             }
           }
@@ -350,11 +356,43 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       const result = createPaidGiftIdempotent(stateRef.current, draft);
       commitNext(result.nextState);
       if (result.ok && result.gift && !result.alreadyProcessed) {
-        void publishGiftToSupabase(result.gift);
+        const gift = result.gift;
+        if (draft.paymentMode === 'coin_balance' && supabase) {
+          void (async () => {
+            const { data: sessionData } = await supabase.auth.getSession();
+            if (sessionData.session?.user?.id) {
+              const { error: rpcError } = await supabase.rpc('send_love_coin_gift', {
+                p_gift_id: gift.id,
+                p_checkout_attempt_id: gift.checkoutAttemptId,
+                p_recipient_email: gift.recipientEmail ?? '',
+                p_recipient_name: gift.recipientName,
+                p_sender_name: gift.senderName,
+                p_amount_naira: gift.amountNaira,
+                p_promise_text: gift.promiseText,
+                p_promise_card_style: gift.promiseCardStyle ?? 'silk-crimson',
+                p_message_text: gift.messageText ?? null,
+                p_emote: gift.emote,
+                p_has_voice_note: gift.hasVoiceNote,
+                p_voice_note_source: gift.voiceNoteSource,
+                p_voice_note_duration_sec: gift.voiceNoteDurationSec ?? null,
+                p_snapshot: gift.snapshot,
+              });
+              if (rpcError) {
+                // Fallback: still publish gift row if RPC isn't migrated yet, then sync wallet
+                await publishGiftToSupabase(gift);
+              }
+              await refreshLiveWallet(sessionData.session.user.id, sessionData.session.user.email);
+            } else {
+              await publishGiftToSupabase(gift);
+            }
+          })();
+        } else {
+          void publishGiftToSupabase(gift);
+        }
       }
       return result;
     },
-    [commitNext],
+    [commitNext, refreshLiveWallet],
   );
 
   const purchaseLoveCoins = useCallback(
