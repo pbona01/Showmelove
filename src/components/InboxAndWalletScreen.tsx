@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Calendar,
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   Gift as GiftIcon,
@@ -12,7 +13,7 @@ import {
   Sparkles,
   UserCheck,
 } from 'lucide-react';
-import { formatNaira } from '../config/economy';
+import { formatNaira, getNextWorkingDayTimestamp } from '../config/economy';
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { cachedUsername } from '../services/usernameCache';
 import {
@@ -43,6 +44,20 @@ const STATUS_BADGE_CLASSES: Record<SentGiftLinkStatus, string> = {
     'bg-[#E6F6EF] dark:bg-[#0D3326] text-[#087F56] dark:text-[#24C888] border-[#087F56]/25 dark:border-[#24C888]/35',
 };
 
+function formatCountdown(msRemaining: number): string {
+  if (msRemaining <= 0) return 'Settling now…';
+  const totalSec = Math.floor(msRemaining / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) {
+    return `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+  }
+  return `${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
+}
+
 export function InboxAndWalletScreen({
   onOpenGift,
   onGoToWallet,
@@ -53,6 +68,7 @@ export function InboxAndWalletScreen({
   const { state, currentWallet, sprayEarnings, switchRole } = useShowmelove();
   const [copiedGiftId, setCopiedGiftId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<InboxTab>('all');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const reducedMotion = usePrefersReducedMotion();
 
   const isSignedIn = state.activeRole !== 'guest' && Boolean(state.signedInEmail);
@@ -64,6 +80,32 @@ export function InboxAndWalletScreen({
   const pendingSprayCoins = sprayEarnings
     .filter((earning) => !earning.releasedAt)
     .reduce((sum, earning) => sum + earning.netCoins, 0);
+
+  const onTheWayBalance = Math.max(currentWallet.pendingEarningsNaira ?? 0, pendingSprayCoins);
+
+  // Determine the next settlement timestamp from pending sprays/gifts
+  const nextSettlementMs = (() => {
+    const timestamps: number[] = [];
+    for (const earning of sprayEarnings) {
+      if (!earning.releasedAt && earning.availableAt) {
+        const ts = Date.parse(earning.availableAt);
+        if (Number.isFinite(ts)) timestamps.push(ts);
+      }
+    }
+    for (const tx of currentWallet.earningsTransactions) {
+      if (tx.type === 'pending_gift' || tx.type === 'pending_spray') {
+        timestamps.push(getNextWorkingDayTimestamp(tx.createdAt));
+      }
+    }
+    if (timestamps.length > 0) return Math.min(...timestamps);
+    return getNextWorkingDayTimestamp(new Date().toISOString());
+  })();
+
+  useEffect(() => {
+    if (!isSignedIn || onTheWayBalance <= 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isSignedIn, onTheWayBalance]);
 
   const receivedGifts = isSignedIn
     ? state.gifts.filter((g) => {
@@ -208,52 +250,88 @@ export function InboxAndWalletScreen({
           </div>
         </section>
       ) : (
-        /* Luminous Purple Available-to-Withdraw Banner matching Mockup 05 */
-        <section className="rewards-glow-surface rounded-[28px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
-          <div className="flex items-center gap-4 sm:gap-5">
-            <PurpleGiftBoxSvg className="w-20 h-20 sm:w-24 sm:h-24 shrink-0" />
-            <div className="space-y-1">
-              <p className="text-xs sm:text-sm font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
-                Available to withdraw
-              </p>
-              <p
-                className="text-3xl sm:text-4xl font-bold tabular-nums text-[#20111D] dark:text-white leading-none"
-                data-testid="inbox-available-earnings"
+        /* Luminous Purple Available-to-Withdraw + On-the-Way Banner */
+        <section className="rewards-glow-surface rounded-[28px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-5 sm:p-6 space-y-4 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 sm:gap-5">
+              <PurpleGiftBoxSvg className="w-16 h-16 sm:w-20 sm:h-20 shrink-0" />
+              <div className="space-y-1">
+                <p className="text-xs sm:text-sm font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
+                  Available to withdraw now
+                </p>
+                <p
+                  className="text-3xl sm:text-4xl font-bold tabular-nums text-[#20111D] dark:text-white leading-none"
+                  data-testid="inbox-available-earnings"
+                >
+                  {formatNaira(currentWallet.availableEarningsNaira)}
+                </p>
+                {currentWallet.reservedEarningsNaira > 0 && (
+                  <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
+                    Payout in progress: {formatNaira(currentWallet.reservedEarningsNaira)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                variant="primary"
+                size="md"
+                onClick={onGoToWithdraw}
+                data-testid="inbox-withdraw-btn"
+                className="rounded-full px-6"
               >
-                {formatNaira(currentWallet.availableEarningsNaira)}
-              </p>
-              {currentWallet.reservedEarningsNaira > 0 && (
-                <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
-                  Pending payout: {formatNaira(currentWallet.reservedEarningsNaira)}
-                </p>
-              )}
-              {pendingSprayCoins > 0 && (
-                <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
-                  Spray earnings pending: {formatNaira(pendingSprayCoins)}
-                </p>
-              )}
+                Withdraw
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={onGoToWallet}
+                data-testid="inbox-wallet-btn"
+                className="rounded-full"
+              >
+                Dashboard
+              </Button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              variant="primary"
-              size="md"
-              onClick={onGoToWithdraw}
-              data-testid="inbox-withdraw-btn"
-              className="rounded-full px-6"
-            >
-              Withdraw
-            </Button>
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={onGoToWallet}
-              data-testid="inbox-wallet-btn"
-              className="rounded-full"
-            >
-              Dashboard
-            </Button>
+          {/* On the Way Balance + Live Settlement Countdown */}
+          <div
+            className="rounded-2xl bg-white/75 dark:bg-black/25 border border-amber-500/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            data-testid="inbox-on-the-way-card"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  On the way · Settles Next Working Day
+                </p>
+                <p
+                  className="text-lg sm:text-xl font-extrabold tabular-nums text-[#20111D] dark:text-white"
+                  data-testid="inbox-on-the-way-amount"
+                >
+                  {formatNaira(onTheWayBalance)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {onTheWayBalance > 0 ? (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300"
+                  data-testid="inbox-settlement-timer"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Unlocks in {formatCountdown(nextSettlementMs - nowMs)}</span>
+                </span>
+              ) : (
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  No pending gifts or sprays on the way
+                </span>
+              )}
+            </div>
           </div>
         </section>
       )}
