@@ -143,6 +143,16 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
     const cleanRecipient =
       confirmedRecipient?.username;
 
+    // Optimistically update session counter immediately for instant feedback
+    setSprayError(null);
+    setTotalSprayedInSession((prev) => {
+      const next = prev + count;
+      if (!noLimitMode && next >= parsedMaxLimit) {
+        setLimitReached(true);
+      }
+      return next;
+    });
+
     const res = await sprayLoveCoins({
       coins: count,
       // Pass the verified username or email to the protected server resolver.
@@ -152,16 +162,10 @@ export function SprayCoinsScreen({ onBack, onSignIn }: SprayCoinsScreenProps) {
     });
 
     if (res.ok) {
-      setSprayError(null);
-      setTotalSprayedInSession((prev) => {
-        const next = prev + count;
-        if (!noLimitMode && next >= parsedMaxLimit) {
-          setLimitReached(true);
-        }
-        return next;
-      });
       return true;
     }
+    // Roll back optimistic session counter if server rejected the spray
+    setTotalSprayedInSession((prev) => Math.max(0, prev - count));
     setSprayError(res.error || 'Spray could not be completed.');
     return false;
   };

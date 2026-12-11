@@ -42,8 +42,8 @@ interface CoinParticle {
 const PARTICLE_LIFETIME_MS = 1200;
 const GRAVITY_PX_PER_SECOND = 800;
 const DRAG_PER_FRAME = 0.98;
-const SPRAY_COOLDOWN_MS = 250;
-const SWIPE_DISTANCE_PX = 24;
+const SPRAY_COOLDOWN_MS = 120;
+const SWIPE_DISTANCE_PX = 20;
 const HINT_STORAGE_KEY = 'showmelove_spray_coins_hint_seen';
 
 function randomBetween(min: number, max: number): number {
@@ -187,6 +187,8 @@ function CoinParticleView({
   );
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
 function playWhoosh() {
   if (typeof window === 'undefined') return;
   const AudioContextClass =
@@ -195,20 +197,25 @@ function playWhoosh() {
   if (!AudioContextClass) return;
 
   try {
-    const context = new AudioContextClass();
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioContextClass();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume();
+    }
+    const context = sharedAudioCtx;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     const now = context.currentTime;
     oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(400, now);
-    oscillator.frequency.exponentialRampToValueAtTime(200, now + 0.08);
+    oscillator.frequency.setValueAtTime(420, now);
+    oscillator.frequency.exponentialRampToValueAtTime(210, now + 0.08);
     gain.gain.setValueAtTime(0.035, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
     oscillator.connect(gain);
     gain.connect(context.destination);
     oscillator.start(now);
     oscillator.stop(now + 0.08);
-    oscillator.addEventListener('ended', () => void context.close(), { once: true });
   } catch {
     // Audio is a progressive enhancement and can be blocked by browser policy.
   }
@@ -273,9 +280,10 @@ export function SprayCoins({
       const velocityY = Math.max(-900, Math.min(900, (last.y - first.y) / elapsedSeconds));
 
       lastSprayAtRef.current = now;
-      if (!await onSpray(count)) return;
+      balanceRef.current = Math.max(0, balanceRef.current - count);
 
-      setAnnouncement(`${count} ${coinLabel} sprayed. ${Math.max(0, balanceRef.current - count)} remaining.`);
+      // Fire visual animation, sound, and haptic immediately (0ms network delay)
+      setAnnouncement(`${count} ${coinLabel} sprayed. ${balanceRef.current} remaining.`);
       setShowHint(false);
 
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -287,31 +295,34 @@ export function SprayCoins({
       }
       playWhoosh();
 
-      if (reducedMotion) return;
+      if (!reducedMotion) {
+        // Cap DOM particles around 20 visible coins for peak 60fps performance
+        const visibleCount = Math.min(count, 20);
+        const nextParticles = Array.from({ length: visibleCount }, (_, index): CoinParticle => {
+          const pathIndex = visibleCount === 1 ? 0 : (index / (visibleCount - 1)) * (history.length - 1);
+          const lowerIndex = Math.floor(pathIndex);
+          const upperIndex = Math.min(history.length - 1, Math.ceil(pathIndex));
+          const mix = pathIndex - lowerIndex;
+          const lower = history[lowerIndex] ?? first;
+          const upper = history[upperIndex] ?? last;
 
-      // Cap DOM particles around 20 visible coins for peak 60fps performance
-      const visibleCount = Math.min(count, 20);
-      const nextParticles = Array.from({ length: visibleCount }, (_, index): CoinParticle => {
-        const pathIndex = visibleCount === 1 ? 0 : (index / (visibleCount - 1)) * (history.length - 1);
-        const lowerIndex = Math.floor(pathIndex);
-        const upperIndex = Math.min(history.length - 1, Math.ceil(pathIndex));
-        const mix = pathIndex - lowerIndex;
-        const lower = history[lowerIndex] ?? first;
-        const upper = history[upperIndex] ?? last;
+          return {
+            id: `spray_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+            x: lower.x + (upper.x - lower.x) * mix + randomBetween(-9, 9),
+            y: lower.y + (upper.y - lower.y) * mix + randomBetween(-7, 7),
+            velocityX: velocityX * 0.24 + randomBetween(-145, 145),
+            velocityY: velocityY * 0.18 - randomBetween(190, 390),
+            rotation: randomBetween(-15, 15),
+            rotationVelocity: randomBetween(-240, 240),
+            scale: randomBetween(0.7, 1.05),
+          };
+        });
 
-        return {
-          id: `spray_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`,
-          x: lower.x + (upper.x - lower.x) * mix + randomBetween(-9, 9),
-          y: lower.y + (upper.y - lower.y) * mix + randomBetween(-7, 7),
-          velocityX: velocityX * 0.24 + randomBetween(-145, 145),
-          velocityY: velocityY * 0.18 - randomBetween(190, 390),
-          rotation: randomBetween(-15, 15),
-          rotationVelocity: randomBetween(-240, 240),
-          scale: randomBetween(0.7, 1.05),
-        };
-      });
+        setParticles((current) => [...current.slice(-36), ...nextParticles]);
+      }
 
-      setParticles((current) => [...current, ...nextParticles]);
+      // Settle coins with the server in the background without blocking UI
+      void onSpray(count);
     },
     [coinLabel, isEnabled, minimumSpray, onSpray, reducedMotion, sprayAmount],
   );
