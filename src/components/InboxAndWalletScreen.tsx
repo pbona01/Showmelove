@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { formatNaira } from '../config/economy';
 import { useShowmelove } from '../context/ShowmeloveContext';
+import { cachedUsername } from '../services/usernameCache';
 import {
   getSentGiftsForViewer,
   getSentGiftStatus,
@@ -56,12 +57,23 @@ export function InboxAndWalletScreen({
 
   const isSignedIn = state.activeRole !== 'guest' && Boolean(state.signedInEmail);
   const normalizedUserEmail = state.signedInEmail.trim().toLowerCase();
+  const userHandle = (cachedUsername(normalizedUserEmail) || normalizedUserEmail.split('@')[0] || '')
+    .trim()
+    .replace(/^@/, '')
+    .toLowerCase();
   const pendingSprayCoins = sprayEarnings
     .filter((earning) => !earning.releasedAt)
     .reduce((sum, earning) => sum + earning.netCoins, 0);
 
   const receivedGifts = isSignedIn
-    ? state.gifts.filter((g) => g.recipientEmail.toLowerCase() === normalizedUserEmail)
+    ? state.gifts.filter((g) => {
+        const gEmail = (g.recipientEmail || '').trim().toLowerCase();
+        const gHandle = (g.recipientName || '').trim().replace(/^@/, '').toLowerCase();
+        if (gEmail && gEmail === normalizedUserEmail) return true;
+        if (userHandle && gHandle && gHandle === userHandle) return true;
+        if (userHandle && gEmail === `${userHandle}@showmelove.fun`) return true;
+        return false;
+      })
     : [];
 
   const filteredReceived =

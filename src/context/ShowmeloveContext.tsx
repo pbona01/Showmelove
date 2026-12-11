@@ -220,7 +220,20 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         }
 
         // 2. Cross-device gift sync: fetch all incoming gifts addressed to this user from Supabase
-        const targetUsername = cachedUsername(normEmail) || normEmail.split('@')[0];
+        let targetUsername = cachedUsername(normEmail);
+        if (!targetUsername && supabase && targetUserId) {
+          const { data: profileRow } = await supabase
+            .from('profiles')
+            .select('username')
+            .eq('id', targetUserId)
+            .maybeSingle();
+          if (profileRow && typeof profileRow.username === 'string' && profileRow.username.trim()) {
+            targetUsername = profileRow.username.trim().toLowerCase();
+          }
+        }
+        if (!targetUsername) {
+          targetUsername = normEmail.split('@')[0];
+        }
         const incomingGifts = await fetchIncomingGiftsForUser(normEmail, targetUsername);
         if (incomingGifts.length > 0) {
           for (const gift of incomingGifts) {
