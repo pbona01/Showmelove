@@ -388,17 +388,29 @@ export function GiftRevealExperience({
 
   const handleClaimAttempt = async () => {
     if (isPreview) return;
-    const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
-    const emailToUse = data.user?.email?.trim().toLowerCase() || '';
+    let emailToUse = state.signedInEmail?.trim().toLowerCase() || '';
+    let usernameToUse = '';
+
+    if (supabase) {
+      const { data } = await supabase.auth.getUser();
+      if (data.user?.email) {
+        emailToUse = data.user.email.trim().toLowerCase();
+      }
+      const metaUser = data.user?.user_metadata?.username;
+      if (typeof metaUser === 'string' && metaUser.trim()) {
+        usernameToUse = metaUser.trim().replace(/^@/, '').toLowerCase();
+      }
+    }
+
     if (!emailToUse) {
       setClaimFeedback({
         type: 'signin',
         message: 'Sign in to your Showmelove account to claim this gift.',
       });
-      setClaimPanelOpen(true);
       return;
     }
-    const res = claimGift(gift.id, emailToUse);
+
+    const res = claimGift(gift.id, emailToUse, usernameToUse || undefined);
     if (res.status === 'claimed_now') {
       if (!reducedMotion) {
         fireClaimCelebrationExplosion();
@@ -407,9 +419,8 @@ export function GiftRevealExperience({
       setClaimBurstCount((c) => c + 1);
       setClaimFeedback({
         type: 'success',
-        message: `${formatNaira(gift.recipientEarningsNaira)} added to your rewards balance.`,
+        message: `${formatNaira(gift.recipientEarningsNaira)} claimed! It sits in Pending Balance and settles to Available to withdraw on the next working day.`,
       });
-      setClaimPanelOpen(false);
     } else if (res.status === 'already_claimed') {
       setClaimFeedback({
         type: 'already',
@@ -418,15 +429,13 @@ export function GiftRevealExperience({
     } else if (res.status === 'wrong_recipient') {
       setClaimFeedback({
         type: 'wrong',
-        message: res.error || 'Signed-in email does not match the intended recipient.',
+        message: res.error || 'Signed-in account does not match the intended recipient.',
       });
-      setClaimPanelOpen(true);
     } else {
       setClaimFeedback({
         type: 'signin',
         message: res.error || 'Sign in as the intended recipient to claim.',
       });
-      setClaimPanelOpen(true);
     }
   };
 
@@ -1008,11 +1017,7 @@ export function GiftRevealExperience({
                               fullWidth
                               className="rounded-full"
                               onClick={() => {
-                                if (!state.signedInEmail) {
-                                  setClaimPanelOpen(true);
-                                  return;
-                                }
-                                handleClaimAttempt();
+                                void handleClaimAttempt();
                               }}
                               data-testid="claim-gift-btn"
                             >
@@ -1043,31 +1048,7 @@ export function GiftRevealExperience({
                           </button>
                         </div>
 
-                        {(claimPanelOpen || (!state.signedInEmail && !isClaimed)) && (
-                          <div className="rounded-2xl border border-white/12 bg-[#1D1B26] p-4 space-y-3">
-                            <div className="flex items-start gap-2.5">
-                              <Lock className="w-4 h-4 text-[#FF4F9A] shrink-0 mt-0.5" />
-                              <div>
-                                <p className="text-sm font-semibold text-white">
-                                  Verify recipient to claim
-                                </p>
-                                <p className="text-xs text-[#ADA4BA]">
-                                  Sign in with the recipient account used for this gift.
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-col sm:flex-row gap-2">
-                              <Button
-                                variant="primary"
-                                size="md"
-                                onClick={() => { void handleClaimAttempt(); }}
-                              >
-                                Verify signed-in account
-                              </Button>
-                            </div>
-                          </div>
-                        )}
+                        {/* Claimed / Share action buttons */}
                       </div>
                     )}
                   </motion.div>

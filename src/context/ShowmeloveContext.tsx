@@ -55,7 +55,7 @@ interface ShowmeloveContextValue {
   purchaseLoveCoins: (coins: number) => { ok: boolean; error?: string };
   sprayLoveCoins: (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }) => Promise<{ ok: boolean; error?: string }>;
   markGiftRevealed: (giftId: string) => void;
-  claimGift: (giftId: string, overrideEmail?: string) => ClaimResult;
+  claimGift: (giftId: string, overrideEmail?: string, overrideUsername?: string) => ClaimResult;
   getGiftById: (giftId: string) => SentGift | undefined;
   resolveGiftAsync: (giftId: string) => Promise<SentGift | undefined>;
   submitWithdrawal: (
@@ -466,12 +466,22 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
   );
 
   const claimGift = useCallback(
-    (giftId: string, overrideEmail?: string): ClaimResult => {
+    (giftId: string, overrideEmail?: string, overrideUsername?: string): ClaimResult => {
       const now = new Date().toISOString();
       const prev = stateRef.current;
       const emailToUse = overrideEmail ?? prev.signedInEmail;
-      const result = claimGiftIdempotent(prev, giftId, emailToUse, now);
+      const usernameToUse = overrideUsername ?? (cachedUsername(emailToUse) || emailToUse.split('@')[0]);
+      const result = claimGiftIdempotent(prev, giftId, emailToUse, now, usernameToUse);
       commitNext(result.nextState);
+      if (result.status === 'claimed_now' && supabase && emailToUse) {
+        void supabase
+          .from('gifts')
+          .update({
+            claimed_at: now,
+            claimed_by_email: emailToUse.trim().toLowerCase(),
+          })
+          .eq('id', giftId);
+      }
       return result;
     },
     [commitNext],

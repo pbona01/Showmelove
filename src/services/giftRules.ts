@@ -544,6 +544,7 @@ export function claimGiftIdempotent(
   giftId: string,
   claimerEmail: string,
   claimedAt: string,
+  claimerUsername?: string,
 ): ClaimResult {
   const giftIndex = state.gifts.findIndex((g) => g.id === giftId);
   if (giftIndex === -1) {
@@ -557,22 +558,32 @@ export function claimGiftIdempotent(
 
   const gift = state.gifts[giftIndex];
   const normalizedClaimer = normalizeEmail(claimerEmail);
+  const cleanClaimerUsername = (claimerUsername || '').trim().replace(/^@/, '').toLowerCase();
+  const cleanGiftRecipientHandle = (gift.recipientName || '').trim().replace(/^@/, '').toLowerCase();
+  const normalizedGiftEmail = normalizeEmail(gift.recipientEmail);
 
   if (!normalizedClaimer) {
     return {
       ok: false,
       status: 'sign_in_required',
-      error: `Sign in as ${gift.recipientEmail} to claim this gift.`,
+      error: `Sign in as ${gift.recipientName || gift.recipientEmail} to claim this gift.`,
       gift,
       nextState: state,
     };
   }
 
-  if (normalizedClaimer !== normalizeEmail(gift.recipientEmail)) {
+  const matchesEmail = normalizedClaimer === normalizedGiftEmail;
+  const matchesUsername = Boolean(
+    cleanClaimerUsername &&
+      (cleanGiftRecipientHandle === cleanClaimerUsername ||
+        normalizedGiftEmail === `${cleanClaimerUsername}@showmelove.fun`),
+  );
+
+  if (!matchesEmail && !matchesUsername) {
     return {
       ok: false,
       status: 'wrong_recipient',
-      error: `This gift was addressed to ${gift.recipientEmail}, not ${normalizedClaimer}.`,
+      error: `This gift was addressed to ${gift.recipientName || gift.recipientEmail}, not ${normalizedClaimer}.`,
       gift,
       nextState: state,
     };
