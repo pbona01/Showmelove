@@ -233,21 +233,21 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
                       setStatus('idle');
                       setStatusMessage(null);
                     }}
-                    className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left cursor-pointer"
                   >
-                    <GoldLoveCoinSvg className="w-9 h-9 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-sm sm:text-base font-bold tabular-nums text-[var(--text-primary)] whitespace-nowrap">
+                    <GoldLoveCoinSvg className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] sm:text-base font-bold tabular-nums text-[var(--text-primary)] truncate">
                         {pkg.coins.toLocaleString('en-NG')} Love Coins
                       </p>
-                      <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                      <p className="text-xs text-[var(--text-secondary)] tabular-nums truncate">
                         Pay ₦{pkg.priceNaira.toLocaleString('en-NG')}
                       </p>
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                  <div className="flex items-center gap-2 shrink-0 pl-1">
+                    <span className="hidden sm:inline text-sm font-bold tabular-nums text-[var(--text-primary)]">
                       ₦{pkg.priceNaira.toLocaleString('en-NG')}
                     </span>
                     <button
@@ -275,7 +275,9 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
           <div
             className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
               isCustomMode
-                ? 'bg-[#FFEAF2] dark:bg-[#2B1726] border-[#DF0756] dark:border-[#FF176C]'
+                ? isValidCustom
+                  ? 'bg-emerald-500/10 dark:bg-emerald-950/30 border-emerald-500/70 dark:border-emerald-400/70'
+                  : 'bg-[#FFEAF2] dark:bg-[#2B1726] border-[#DF0756] dark:border-[#FF176C]'
                 : 'bg-[var(--bg-raised)] border-[var(--border-subtle)]'
             }`}
           >
@@ -341,7 +343,11 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[var(--text-secondary)]">You receive</span>
-              <span className="font-bold tabular-nums text-[#DF0756] dark:text-[#FF176C]">
+              <span className={`font-bold tabular-nums ${
+                isValidCustom
+                  ? 'text-[#087F56] dark:text-[#24C888]'
+                  : 'text-[#DF0756] dark:text-[#FF176C]'
+              }`}>
                 <Counter value={Math.max(0, fundingCredit.creditedCoins)} formatter={formatCoinCount} />
               </span>
             </div>
@@ -351,7 +357,11 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
             </div>
             <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
               <span className="font-semibold text-[var(--text-primary)]">Total charged</span>
-              <span className="text-lg font-bold tabular-nums text-[#DF0756] dark:text-[#FF176C]">
+              <span className={`text-lg font-bold tabular-nums ${
+                isValidCustom
+                  ? 'text-[#087F56] dark:text-[#24C888]'
+                  : 'text-[#DF0756] dark:text-[#FF176C]'
+              }`}>
                 ₦{activeCostNaira.toLocaleString('en-NG')}
               </span>
             </div>
@@ -403,6 +413,11 @@ export function BuyCoinsScreen({ onBack, onGoToSendGift, onSignIn }: BuyCoinsScr
               disabled={status === 'loading' || !isValidCustom}
               onClick={() => void handlePurchase()}
               data-testid="buy-coins-confirm-btn"
+              className={
+                isValidCustom
+                  ? '!bg-gradient-to-r !from-[#059669] !to-[#10B981] !shadow-[0_14px_30px_-10px_rgba(16,185,129,0.55)] hover:brightness-105'
+                  : undefined
+              }
             >
               {status === 'loading' ? (
                 <>

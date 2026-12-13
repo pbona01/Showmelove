@@ -33,7 +33,7 @@ import { getBundledSampleVoiceNoteUrl } from '../audio/sampleVoiceNote';
 import { useShowmelove } from '../context/ShowmeloveContext';
 import { audioStorage } from '../services/audioStorage';
 import { getDefaultSenderName } from '../services/giftRules';
-import { isSupabaseConfigured } from '../services/supabaseBridge';
+import { isSupabaseConfigured, uploadVoiceNoteToSupabase } from '../services/supabaseBridge';
 import { lookupLiveUser, type VerifiedUser } from '../services/userService';
 import type { EmoteOption, PromiseCardStyle, SentGift } from '../types/showmelove';
 import { GiftArtworkSvg, GoldLoveCoinSvg } from './GiftArtwork';
@@ -388,7 +388,7 @@ export function ComposeAndCheckoutScreen({
       .catch(() => setCheckoutVoicePlaying(false));
   };
 
-  const finalizeGiftOrder = (
+  const finalizeGiftOrder = async (
     mode: 'flutterwave_guest' | 'coin_balance' | 'flutterwave_signed_in',
   ) => {
     if (createdGift) return;
@@ -399,6 +399,16 @@ export function ComposeAndCheckoutScreen({
       `${cleanUsername.toLowerCase()}@showmelove.fun`;
 
     const giftId = `sml_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+    let voiceNoteUrl: string | undefined;
+    if (voiceNote.source === 'recorded' && voiceNote.blobKey) {
+      const blob = await audioStorage.getVoiceNote(voiceNote.blobKey).catch(() => null);
+      if (blob) {
+        const uploadedUrl = await uploadVoiceNoteToSupabase(blob, `${giftId}_${voiceNote.blobKey}`);
+        if (uploadedUrl) voiceNoteUrl = uploadedUrl;
+      }
+    }
+
     const res = submitCheckout({
       checkoutAttemptId,
       giftId,
@@ -416,6 +426,7 @@ export function ComposeAndCheckoutScreen({
       hasVoiceNote: voiceNote.source !== 'none',
       voiceNoteSource: voiceNote.source,
       voiceNoteBlobKey: voiceNote.blobKey,
+      voiceNoteUrl,
       voiceNoteDurationSec: voiceNote.durationSec,
       paymentMode: mode,
     });
@@ -531,7 +542,7 @@ export function ComposeAndCheckoutScreen({
           : isSignedIn
             ? 'flutterwave_signed_in'
             : 'flutterwave_guest';
-      finalizeGiftOrder(mode);
+      void finalizeGiftOrder(mode);
     }, 350);
   };
 

@@ -492,8 +492,12 @@ test('sprays accumulate in pending balance and both sprays and unopened gifts se
   assert.equal(saturday.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 2800);
   assert.equal(saturday.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira, adaStartAvail + 10000);
 
-  // 4. On Monday (next working day), BOTH Friday's spray + unopened gift settle automatically!
-  const monday = settleDuePendingEarnings(saturday, '2026-11-23T08:00:00.000Z');
+  // 4. On Monday at 9:00 AM WAT (08:00 UTC), still pending until 11:00 AM WAT (10:00 UTC)
+  const mondayBefore11 = settleDuePendingEarnings(saturday, '2026-11-23T08:00:00.000Z');
+  assert.equal(mondayBefore11.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 2800);
+
+  // 5. On Monday at 11:00 AM WAT (10:00 UTC), BOTH Friday's spray + unopened gift settle automatically!
+  const monday = settleDuePendingEarnings(mondayBefore11, '2026-11-23T10:00:00.000Z');
   assert.equal(monday.walletsByEmail['ada@showmelove.ng'].pendingEarningsNaira, 0);
   assert.equal(monday.walletsByEmail['ada@showmelove.ng'].availableEarningsNaira, adaStartAvail + 10000 + 2800);
 });

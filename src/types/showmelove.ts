@@ -65,6 +65,7 @@ export interface SentGift {
   hasVoiceNote: boolean;
   voiceNoteSource: 'none' | 'sample' | 'recorded';
   voiceNoteBlobKey?: string;
+  voiceNoteUrl?: string;
   voiceNoteDurationSec?: number;
   snapshot: GiftSnapshot;
   revealedAt?: string;

@@ -389,6 +389,7 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
                 p_voice_note_source: gift.voiceNoteSource,
                 p_voice_note_duration_sec: gift.voiceNoteDurationSec ?? null,
                 p_snapshot: gift.snapshot,
+                p_voice_note_url: gift.voiceNoteUrl ?? null,
               });
               if (rpcError) {
                 // Fallback: still publish gift row if RPC isn't migrated yet, then sync wallet

@@ -176,6 +176,11 @@ export function GiftRevealExperience({
       return;
     }
 
+    if (gift.voiceNoteUrl) {
+      setAudioUrl(gift.voiceNoteUrl);
+      return;
+    }
+
     if (gift.voiceNoteSource === 'recorded' && gift.voiceNoteBlobKey) {
       audioStorage
         .getVoiceNote(gift.voiceNoteBlobKey)

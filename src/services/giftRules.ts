@@ -248,6 +248,7 @@ export interface ComposeGiftDraft {
   hasVoiceNote: boolean;
   voiceNoteSource: 'none' | 'sample' | 'recorded';
   voiceNoteBlobKey?: string;
+  voiceNoteUrl?: string;
   voiceNoteDurationSec?: number;
   paymentMode: 'flutterwave_guest' | 'coin_balance' | 'flutterwave_signed_in';
 }
@@ -401,6 +402,7 @@ export function createPaidGiftIdempotent(
     hasVoiceNote: draft.hasVoiceNote,
     voiceNoteSource: draft.voiceNoteSource,
     voiceNoteBlobKey: draft.voiceNoteBlobKey,
+    voiceNoteUrl: draft.voiceNoteUrl,
     voiceNoteDurationSec: draft.voiceNoteDurationSec,
     snapshot: createGiftSnapshot(draft.catalogItem, summary.amountPaidNaira),
   };

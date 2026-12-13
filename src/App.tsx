@@ -110,6 +110,18 @@ function parseLocationRoute(): AppRoute {
   if (path === '/sign-in') return { page: 'sign-in' };
   if (path === '/payments/verify') return { page: 'payment-verify' };
 
+  if (path === '/' && !window.location.search) {
+    try {
+      const saved = window.sessionStorage.getItem('showmelove_last_route');
+      if (saved && saved !== '/' && saved !== '/sign-in') {
+        window.history.replaceState({}, '', saved);
+        return parseLocationRoute();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   return { page: 'home' };
 }
 
@@ -254,6 +266,11 @@ function ShowmeloveShell() {
       stopAllConfetti();
     }
     const targetPath = routeToPath(next);
+    try {
+      window.sessionStorage.setItem('showmelove_last_route', targetPath);
+    } catch {
+      // ignore storage quota errors
+    }
     if (
       typeof window !== 'undefined' &&
       window.location.pathname + window.location.search !== targetPath

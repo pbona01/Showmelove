@@ -27,6 +27,30 @@ function getHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+export async function uploadVoiceNoteToSupabase(blob: Blob, key: string): Promise<string | null> {
+  if (!isSupabaseConfigured || !blob || !key) return null;
+  try {
+    const cleanKey = key.replace(/[^a-zA-Z0-9_-]/g, '');
+    const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+    const objectPath = `${cleanKey}.${ext}`;
+    const base = SUPABASE_URL.replace(/\/$/, '');
+    const res = await fetch(`${base}/storage/v1/object/voice-notes/${objectPath}`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': blob.type || 'audio/webm',
+        'x-upsert': 'true',
+      },
+      body: blob,
+    });
+    if (!res.ok) return null;
+    return `${base}/storage/v1/object/public/voice-notes/${objectPath}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function publishGiftToSupabase(gift: SentGift): Promise<RemoteSyncResult> {
   if (!isSupabaseConfigured) {
     return { synced: false, reason: 'not_configured' };
@@ -52,6 +76,7 @@ export async function publishGiftToSupabase(gift: SentGift): Promise<RemoteSyncR
       has_voice_note: gift.hasVoiceNote,
       voice_note_source: gift.voiceNoteSource,
       voice_note_duration_sec: gift.voiceNoteDurationSec ?? null,
+      voice_note_url: gift.voiceNoteUrl ?? null,
       snapshot: gift.snapshot,
     };
 
@@ -103,6 +128,7 @@ export async function fetchSharedGiftFromSupabase(giftId: string): Promise<SentG
       recipientEarningsNaira: Number(row.recipient_earnings_naira ?? 800),
       hasVoiceNote: Boolean(row.has_voice_note),
       voiceNoteSource: (row.voice_note_source as SentGift['voiceNoteSource']) || 'none',
+      voiceNoteUrl: row.voice_note_url ? String(row.voice_note_url) : undefined,
       voiceNoteDurationSec: row.voice_note_duration_sec ? Number(row.voice_note_duration_sec) : undefined,
       snapshot: row.snapshot as SentGift['snapshot'],
       claimedAt: row.claimed_at ? String(row.claimed_at) : undefined,
@@ -160,6 +186,7 @@ export async function fetchIncomingGiftsForUser(
       recipientEarningsNaira: Number(row.recipient_earnings_naira ?? 930),
       hasVoiceNote: Boolean(row.has_voice_note),
       voiceNoteSource: (row.voice_note_source as SentGift['voiceNoteSource']) || 'none',
+      voiceNoteUrl: row.voice_note_url ? String(row.voice_note_url) : undefined,
       voiceNoteDurationSec: row.voice_note_duration_sec ? Number(row.voice_note_duration_sec) : undefined,
       snapshot: (row.snapshot as SentGift['snapshot']) || {
         catalogId: 'gift_little_heart',

@@ -192,10 +192,10 @@ export function calculateCheckoutSummary(giftAmountNaira: number): CheckoutSumma
 }
 
 /**
- * Computes the next working day (Mon–Fri, Africa/Lagos UTC+1) 00:00 timestamp
+ * Computes the next working day (Mon–Fri, Africa/Lagos UTC+1) 11:00 AM timestamp
  * for a given ISO creation timestamp.
- * - Mon–Thu -> next calendar day at 00:00 WAT
- * - Fri/Sat/Sun -> next Monday at 00:00 WAT
+ * - Mon–Thu -> next calendar day at 11:00 AM WAT
+ * - Fri/Sat/Sun -> next Monday at 11:00 AM WAT
  */
 export function getNextWorkingDayTimestamp(createdAtIso: string): number {
   const createdMs = new Date(createdAtIso).getTime();
@@ -207,16 +207,16 @@ export function getNextWorkingDayTimestamp(createdAtIso: string): number {
   if (dow === 5) daysToAdd = 3; // Friday -> Monday
   else if (dow === 6) daysToAdd = 2; // Saturday -> Monday
   else if (dow === 0) daysToAdd = 1; // Sunday -> Monday
-  const targetMidnightWat = Date.UTC(
+  const target11AmWat = Date.UTC(
     watDate.getUTCFullYear(),
     watDate.getUTCMonth(),
     watDate.getUTCDate() + daysToAdd,
-    0,
+    11,
     0,
     0,
     0,
   );
-  return targetMidnightWat - watOffsetMs;
+  return target11AmWat - watOffsetMs;
 }
 
 export function isSettledByNextWorkingDay(createdAtIso: string, nowIso?: string): boolean {
