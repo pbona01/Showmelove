@@ -334,8 +334,9 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       };
       window.addEventListener('focus', handleFocus);
 
-      // Periodic live background sync every 8 seconds for real-time gift reception
+      // Periodic live background sync every 8 seconds (paused while tab is hidden)
       const syncInterval = window.setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         if (activeUserEmail) {
           void refreshLiveWallet(activeUserId, activeUserEmail);
         }

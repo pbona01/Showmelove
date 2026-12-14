@@ -1,24 +1,51 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, Home, Inbox, Loader2, Send, ShieldAlert, Trophy, User } from 'lucide-react';
 import { getAdminRoleForUser, isAdminRole, type AppRole } from './config/admin';
 import { ShowmeloveProvider, useShowmelove } from './context/ShowmeloveContext';
-import { ComposeAndCheckoutScreen } from './components/ComposeAndCheckoutScreen';
-import { InboxAndWalletScreen } from './components/InboxAndWalletScreen';
 import { WalletScreen } from './components/WalletScreen';
-import { BalanceInfoScreen } from './components/BalanceInfoScreen';
-import { BuyCoinsScreen } from './components/BuyCoinsScreen';
-import { WithdrawScreen } from './components/WithdrawScreen';
-import { ProfileSettingsScreen } from './components/ProfileSettingsScreen';
-import { AdminScreen } from './components/AdminScreen';
-import { GiftRevealExperience } from './components/GiftRevealExperience';
-import { SprayCoinsScreen } from './components/SprayCoinsScreen';
-import { LeaderboardScreen } from './components/LeaderboardScreen';
-import { TransactionHistoryScreen } from './components/TransactionHistoryScreen';
 import { AuthScreen } from './components/AuthScreen';
-import { PaymentVerificationScreen } from './components/PaymentVerificationScreen';
-import { PromiseCardGivingScreen } from './components/PromiseCardGivingScreen';
 import { ShowmeloveBrandIcon } from './components/GiftArtwork';
+
+const ComposeAndCheckoutScreen = lazy(() =>
+  import('./components/ComposeAndCheckoutScreen').then((m) => ({ default: m.ComposeAndCheckoutScreen })),
+);
+const InboxAndWalletScreen = lazy(() =>
+  import('./components/InboxAndWalletScreen').then((m) => ({ default: m.InboxAndWalletScreen })),
+);
+const BalanceInfoScreen = lazy(() =>
+  import('./components/BalanceInfoScreen').then((m) => ({ default: m.BalanceInfoScreen })),
+);
+const BuyCoinsScreen = lazy(() =>
+  import('./components/BuyCoinsScreen').then((m) => ({ default: m.BuyCoinsScreen })),
+);
+const WithdrawScreen = lazy(() =>
+  import('./components/WithdrawScreen').then((m) => ({ default: m.WithdrawScreen })),
+);
+const ProfileSettingsScreen = lazy(() =>
+  import('./components/ProfileSettingsScreen').then((m) => ({ default: m.ProfileSettingsScreen })),
+);
+const AdminScreen = lazy(() =>
+  import('./components/AdminScreen').then((m) => ({ default: m.AdminScreen })),
+);
+const GiftRevealExperience = lazy(() =>
+  import('./components/GiftRevealExperience').then((m) => ({ default: m.GiftRevealExperience })),
+);
+const SprayCoinsScreen = lazy(() =>
+  import('./components/SprayCoinsScreen').then((m) => ({ default: m.SprayCoinsScreen })),
+);
+const LeaderboardScreen = lazy(() =>
+  import('./components/LeaderboardScreen').then((m) => ({ default: m.LeaderboardScreen })),
+);
+const TransactionHistoryScreen = lazy(() =>
+  import('./components/TransactionHistoryScreen').then((m) => ({ default: m.TransactionHistoryScreen })),
+);
+const PaymentVerificationScreen = lazy(() =>
+  import('./components/PaymentVerificationScreen').then((m) => ({ default: m.PaymentVerificationScreen })),
+);
+const PromiseCardGivingScreen = lazy(() =>
+  import('./components/PromiseCardGivingScreen').then((m) => ({ default: m.PromiseCardGivingScreen })),
+);
 import { stopAllConfetti } from './utils/confettiEffects';
 import {
   PageTransition,
@@ -258,6 +285,7 @@ function ShowmeloveShell() {
   const [hasLiveSession, setHasLiveSession] = useState(false);
   const [adminRole, setAdminRole] = useState<AppRole>('user');
   const [adminRoleChecked, setAdminRoleChecked] = useState(!isSupabaseAuthConfigured);
+  const lastCheckedUserIdRef = useRef<string | null>(null);
 
   const reducedMotion = usePrefersReducedMotion();
 
@@ -298,11 +326,14 @@ function ShowmeloveShell() {
     void supabase.auth.getSession().then(({ data }: { data: any }) => {
       setHasLiveSession(Boolean(data.session));
       setAuthChecked(true);
-      if (data.session?.user?.id && supabase) {
-        void getAdminRoleForUser(supabase, data.session.user.id)
+      const uid = data.session?.user?.id ?? null;
+      if (uid && supabase) {
+        lastCheckedUserIdRef.current = uid;
+        void getAdminRoleForUser(supabase, uid)
           .then(setAdminRole)
           .finally(() => setAdminRoleChecked(true));
       } else {
+        lastCheckedUserIdRef.current = null;
         setAdminRole('user');
         setAdminRoleChecked(true);
       }
@@ -316,12 +347,19 @@ function ShowmeloveShell() {
     const { data } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
       setHasLiveSession(Boolean(session));
       setAuthChecked(true);
-      if (session?.user?.id && supabase) {
-        setAdminRoleChecked(false);
-        void getAdminRoleForUser(supabase, session.user.id)
-          .then(setAdminRole)
-          .finally(() => setAdminRoleChecked(true));
+      const uid = session?.user?.id ?? null;
+      if (uid && supabase) {
+        // Only show loading gate when a DIFFERENT user signs in; never unmount the
+        // current screen on TOKEN_REFRESHED / tab-switch visibility checks!
+        if (lastCheckedUserIdRef.current !== uid) {
+          lastCheckedUserIdRef.current = uid;
+          setAdminRoleChecked(false);
+          void getAdminRoleForUser(supabase, uid)
+            .then(setAdminRole)
+            .finally(() => setAdminRoleChecked(true));
+        }
       } else {
+        lastCheckedUserIdRef.current = null;
         setAdminRole('user');
         setAdminRoleChecked(true);
       }
@@ -355,17 +393,23 @@ function ShowmeloveShell() {
   // Recipients must be able to view their gift reveal without being forced to sign in upfront
   if (route.page === 'reveal') {
     return (
-      <RevealRouteView
-        giftId={route.giftId}
-        onExit={() => navigate({ page: 'home' })}
-        onGoToInbox={() => navigate({ page: 'inbox' })}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[var(--bg-page)] flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#FF2385]" /></div>}>
+        <RevealRouteView
+          giftId={route.giftId}
+          onExit={() => navigate({ page: 'home' })}
+          onGoToInbox={() => navigate({ page: 'inbox' })}
+        />
+      </Suspense>
     );
   }
 
   // Payment callback route
   if (route.page === 'payment-verify') {
-    return <PaymentVerificationScreen onDone={() => navigate({ page: 'wallet' })} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[var(--bg-page)] flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#FF2385]" /></div>}>
+        <PaymentVerificationScreen onDone={() => navigate({ page: 'wallet' })} />
+      </Suspense>
+    );
   }
 
   // The app opens on the normal sign-up/sign-in screen. Gift reveal links remain public
@@ -391,13 +435,15 @@ function ShowmeloveShell() {
   if (isAuthorizedAdmin && route.page === 'admin') {
     return (
       <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
-        <AdminScreen
-          onLock={() => {
-            void supabase?.auth.signOut();
-            setAdminRole('user');
-            navigate({ page: 'sign-in' });
-          }}
-        />
+        <Suspense fallback={<div className="min-h-screen bg-[var(--bg-page)] flex items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#FF2385]" /></div>}>
+          <AdminScreen
+            onLock={() => {
+              void supabase?.auth.signOut();
+              setAdminRole('user');
+              navigate({ page: 'sign-in' });
+            }}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -547,6 +593,7 @@ function ShowmeloveShell() {
 
       {/* Centered App Canvas with Smooth Framer Motion Page Transitions */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-28 md:pb-12">
+        <Suspense fallback={<div className="py-20 flex justify-center"><Loader2 className="h-6 w-6 animate-spin text-[#FF2385]" /></div>}>
         <AnimatePresence mode="wait" initial={false}>
           <PageTransition key={route.page} type="shared-axis">
             <StaggerContainer delay={0} stagger={0.12}>
@@ -651,6 +698,7 @@ function ShowmeloveShell() {
             </StaggerContainer>
           </PageTransition>
         </AnimatePresence>
+        </Suspense>
       </main>
 
       {/* Persistent Mobile Bottom Navigation pinned to iOS/Android bottom safe area */}
