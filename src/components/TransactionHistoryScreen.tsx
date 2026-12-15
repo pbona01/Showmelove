@@ -28,7 +28,7 @@ export function TransactionHistoryScreen({
   onOpenBuyCoins,
   onOpenSendGift,
 }: TransactionHistoryScreenProps) {
-  const { currentWallet } = useShowmelove();
+  const { state, currentWallet, sprayEarnings } = useShowmelove();
   const [filterCategory, setFilterCategory] = useState<FilterCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -43,10 +43,12 @@ export function TransactionHistoryScreen({
       tone: 'positive' | 'neutral' | 'accent';
       details?: string;
     }> = [];
+    const seenIds = new Set<string>();
 
     // Coin transactions (purchases, sprays, spends)
     currentWallet.coinTransactions.forEach((tx) => {
       const isSpray = tx.description.toLowerCase().includes('spray');
+      seenIds.add(tx.id);
       list.push({
         id: tx.id,
         createdAt: tx.createdAt,
@@ -58,14 +60,16 @@ export function TransactionHistoryScreen({
       });
     });
 
-    // Earnings transactions (gift claims, payouts, reserves)
+    // Earnings transactions (gift claims, spray earnings, payouts, reserves)
     currentWallet.earningsTransactions.forEach((tx) => {
       const isWithdrawal = tx.type.startsWith('payout');
+      const isSpray = tx.type === 'pending_spray' || tx.description.toLowerCase().includes('spray');
+      seenIds.add(tx.id);
       list.push({
         id: tx.id,
         createdAt: tx.createdAt,
         title: tx.description,
-        category: isWithdrawal ? 'withdrawals' : 'gifts',
+        category: isWithdrawal ? 'withdrawals' : isSpray ? 'sprays' : 'gifts',
         amountLabel:
           tx.amountNaira > 0
             ? `+${formatNaira(tx.amountNaira)}`
@@ -73,14 +77,60 @@ export function TransactionHistoryScreen({
               ? `-${formatNaira(Math.abs(tx.amountNaira))}`
               : 'Paid',
         tone: tx.amountNaira > 0 ? 'positive' : tx.amountNaira < 0 ? 'accent' : 'neutral',
-        details: tx.type === 'claim' ? 'Received from admirer' : 'Transferred to bank account',
+        details: isSpray
+          ? 'Spray earnings'
+          : tx.type === 'claim'
+            ? 'Received from admirer'
+            : isWithdrawal
+              ? 'Transferred to bank account'
+              : undefined,
+      });
+    });
+
+    // Live received sprays from spray_earnings (if not already present via wallet_transactions)
+    sprayEarnings.forEach((earning) => {
+      const id = `spray_earning_${earning.reference}`;
+      if (seenIds.has(id) || seenIds.has(`${earning.reference}:recipient`) || seenIds.has(`${earning.reference}:pending`)) {
+        return;
+      }
+      seenIds.add(id);
+      list.push({
+        id,
+        createdAt: earning.createdAt,
+        title: `Received ${earning.layoutId.toUpperCase()} spray`,
+        category: 'sprays',
+        amountLabel: `+${formatNaira(earning.netCoins)}`,
+        tone: 'positive',
+        details: earning.releasedAt ? 'Settled to withdrawable' : 'Pending · settles next working day',
+      });
+    });
+
+    // Local session spray transactions fallback
+    state.sprayTransactions.forEach((spray) => {
+      const id = `local_spray_${spray.id}`;
+      if (seenIds.has(id) || seenIds.has(spray.id) || seenIds.has(`${spray.id}:sender`)) return;
+      const viewer = state.signedInEmail.trim().toLowerCase();
+      if (viewer && spray.senderEmail.toLowerCase() !== viewer && spray.recipientEmail.toLowerCase() !== viewer) return;
+      const isSender = viewer ? spray.senderEmail.toLowerCase() === viewer : true;
+      seenIds.add(id);
+      list.push({
+        id,
+        createdAt: spray.createdAt,
+        title: isSender
+          ? `Sprayed ${spray.recipientEmail.split('@')[0]} (${spray.layoutId.toUpperCase()})`
+          : `Received spray from ${spray.senderEmail.split('@')[0]}`,
+        category: 'sprays',
+        amountLabel: isSender
+          ? `-${spray.grossCoins.toLocaleString('en-NG')} Coins`
+          : `+${formatNaira(spray.recipientCoins)}`,
+        tone: isSender ? 'neutral' : 'positive',
       });
     });
 
     return list.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-  }, [currentWallet]);
+  }, [currentWallet, sprayEarnings, state.signedInEmail, state.sprayTransactions]);
 
   const filteredTransactions = useMemo(() => {
     return allTransactions.filter((tx) => {

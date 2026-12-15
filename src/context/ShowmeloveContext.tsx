@@ -217,6 +217,60 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               balanceChanged = true;
             }
           }
+
+          // Sync live wallet_transactions (sprays sent/received, coin funding, gift spends)
+          const { data: txRows } = await supabase
+            .from('wallet_transactions')
+            .select('id,kind,coins_delta,reference,created_at')
+            .eq('user_id', targetUserId)
+            .order('created_at', { ascending: false })
+            .limit(100);
+
+          if (txRows && txRows.length > 0) {
+            for (const row of txRows) {
+              const txId = String(row.reference || row.id);
+              const kind = String(row.kind || '');
+              const delta = Number(row.coins_delta || 0);
+              const createdAt = String(row.created_at || new Date().toISOString());
+
+              if (kind.startsWith('spray_received_') || kind === 'gift_pending' || kind.startsWith('spray_available_')) {
+                if (!nextEarnTx.some((t) => t.id === txId || t.relatedId === txId)) {
+                  const layoutLabel = kind.replace(/^spray_(received|available)_/, '').toUpperCase();
+                  nextEarnTx.push({
+                    id: txId,
+                    createdAt,
+                    type: kind === 'gift_pending' ? 'pending_gift' : kind.startsWith('spray_available_') ? 'settlement' : 'pending_spray',
+                    amountNaira: delta,
+                    description: kind === 'gift_pending'
+                      ? 'Gift received · settles next working day'
+                      : kind.startsWith('spray_available_')
+                        ? `${layoutLabel} spray settled to withdrawable`
+                        : `Received ${layoutLabel} spray · settles next working day`,
+                    relatedId: txId,
+                  });
+                  balanceChanged = true;
+                }
+              } else if (!nextCoinTx.some((t) => t.id === txId || t.relatedGiftId === txId)) {
+                const isSpraySent = kind.startsWith('spray_sent_');
+                const layoutLabel = kind.replace('spray_sent_', '').toUpperCase();
+                nextCoinTx.push({
+                  id: txId,
+                  createdAt,
+                  type: kind === 'paystack_funding' ? 'purchase' : 'spend',
+                  coinsDelta: delta,
+                  amountNaira: Math.abs(delta),
+                  description: isSpraySent
+                    ? `Sprayed ${Math.abs(delta).toLocaleString('en-NG')} LC (${layoutLabel})`
+                    : kind === 'paystack_funding'
+                      ? `Purchased ${delta.toLocaleString('en-NG')} Love Coins`
+                      : kind === 'gift_sent'
+                        ? `Sent Love Coin gift (${Math.abs(delta).toLocaleString('en-NG')} LC)`
+                        : kind.replace(/_/g, ' '),
+                });
+                balanceChanged = true;
+              }
+            }
+          }
         }
 
         // 2. Cross-device gift sync: fetch all incoming gifts addressed to this user from Supabase
