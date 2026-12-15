@@ -167,9 +167,10 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
 
         // 1. Sync live wallet balance from Supabase wallets table
         if (supabase && targetUserId) {
-          // This idempotent database operation makes earnings available only
-          // after the next working-day release time.
+          // These idempotent database operations make earnings available only
+          // after the next working-day release time (11:00 AM WAT).
           await supabase.rpc('release_matured_spray_earnings');
+          await supabase.rpc('settle_my_due_pending_earnings');
           const { data: walletData, error } = await supabase
             .from('wallets')
             .select('love_coins_balance,withdrawable_gift_coins_balance,pending_withdrawable_coins_balance')
