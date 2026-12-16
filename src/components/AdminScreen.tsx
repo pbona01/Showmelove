@@ -1264,8 +1264,8 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     />
                     <KpiCard
                       label="Total Wallet Balance"
-                      value={formatCompactNaira(data.totals.walletCoins)}
-                      sublabel={`${formatNumber(data.totals.walletCoins)} LC held`}
+                      value={formatCompactNaira(data.totals.withdrawableGiftCoins)}
+                      sublabel={`Withdrawable · ${formatNumber(data.totals.walletCoins)} LC coin balance`}
                       icon={Wallet}
                       tone="emerald"
                       onClick={() => selectPage('transactions')}
@@ -1667,8 +1667,8 @@ export function AdminScreen({ onLock }: AdminScreenProps = {}) {
                     />
                     <KpiCard
                       label="Total Wallet Balance"
-                      value={formatCompactNaira(data.totals.walletCoins)}
-                      sublabel={`${formatNumber(data.totals.walletCoins)} LC total`}
+                      value={formatCompactNaira(data.totals.withdrawableGiftCoins)}
+                      sublabel={`Withdrawable · ${formatNumber(data.totals.walletCoins)} LC coin balance`}
                       icon={Wallet}
                       tone="amber"
                       onClick={() => selectPage('transactions')}

@@ -32,7 +32,7 @@ export const ECONOMY_CONFIG = {
   /** Maximum allowed gift value in Naira */
   MAX_GIFT_NAIRA: 100_000,
   /** Minimum & maximum coin top-up bounds */
-  MIN_COIN_PURCHASE: 10,
+  MIN_COIN_PURCHASE: 100,
   MAX_COIN_PURCHASE: 500_000,
   /** Maximum Love Coins allowed per spray session or single spray blast */
   MAX_SPRAY_COINS: 500_000,
