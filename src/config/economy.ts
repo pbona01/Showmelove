@@ -26,7 +26,7 @@ export const ECONOMY_CONFIG = {
   HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA: 2_000_000,
   /** Payout processing copy reflecting production policy */
   PAYOUT_PROCESSING_COPY:
-    'Sprays and gifts settle into your Withdrawable Balance on the next working day (Mon–Fri). Standard Nigerian bank transfers clear within 1–2 business days.',
+    'Sprays and gifts become withdrawable at 11:00 AM Lagos time on the next working day (Mon–Fri). Withdrawals stay pending until Paystack confirms the bank transfer.',
   /** Minimum allowed gift value in Naira (10 Love Coins) */
   MIN_GIFT_NAIRA: 10,
   /** Maximum allowed gift value in Naira */

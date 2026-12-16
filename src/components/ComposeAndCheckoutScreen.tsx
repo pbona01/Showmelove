@@ -409,7 +409,7 @@ export function ComposeAndCheckoutScreen({
       }
     }
 
-    const res = submitCheckout({
+    const res = await submitCheckout({
       checkoutAttemptId,
       giftId,
       createdAt: new Date().toISOString(),
@@ -531,18 +531,16 @@ export function ComposeAndCheckoutScreen({
   };
 
   const handleSimulateSuccess = () => {
+    if (paymentSource !== 'coin_balance' || !isSignedIn) {
+      setFwError('Complete card or bank payments through Paystack checkout.');
+      return;
+    }
     if (fwStatus === 'processing') return;
     setFwError(null);
     setFwStatus('processing');
 
     window.setTimeout(() => {
-      const mode =
-        paymentSource === 'coin_balance' && isSignedIn
-          ? 'coin_balance'
-          : isSignedIn
-            ? 'flutterwave_signed_in'
-            : 'flutterwave_guest';
-      void finalizeGiftOrder(mode);
+      void finalizeGiftOrder('coin_balance');
     }, 350);
   };
 
@@ -1269,7 +1267,7 @@ export function ComposeAndCheckoutScreen({
               >
                 <p className="text-xs font-medium text-[var(--text-primary)]">{fwError}</p>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Button variant="dark" size="sm" onClick={isSignedIn ? handleSimulateSuccess : handlePaystackGuestCheckout}>
+                  <Button variant="dark" size="sm" onClick={paymentSource === 'coin_balance' ? handleSimulateSuccess : handlePaystackGuestCheckout}>
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Paystack Checkout</span>
                   </Button>
@@ -1293,7 +1291,7 @@ export function ComposeAndCheckoutScreen({
                 size="lg"
                 fullWidth
                 disabled={fwStatus === 'processing'}
-                onClick={isSignedIn ? handleSimulateSuccess : handlePaystackGuestCheckout}
+                onClick={paymentSource === 'coin_balance' ? handleSimulateSuccess : handlePaystackGuestCheckout}
                 data-testid="fw-demo-success-btn"
               >
                 {fwStatus === 'processing' && (

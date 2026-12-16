@@ -5,133 +5,40 @@ async function settleFunding(
   reference: string,
   userId: string,
   amountNaira: number,
+  gatewayFeeNaira: number,
 ): Promise<{ status: string; credited_coins: number; idempotent?: boolean }> {
-  // Check idempotency first
-  try {
-    const checkRes = await fetch(
-      `${supabaseUrl}/rest/v1/payment_events?reference=eq.${encodeURIComponent(reference)}&select=status,credited_coins`,
-      {
-        headers: { apikey: supabaseSecret, Authorization: `Bearer ${supabaseSecret}` },
-      },
-    );
-    if (checkRes.ok) {
-      const rows = (await checkRes.json()) as any[];
-      if (rows[0]?.status === 'succeeded') {
-        return { status: 'succeeded', credited_coins: rows[0].credited_coins, idempotent: true };
-      }
-    }
-  } catch {
-    // Continue
+  // Paystack can call both status and webhook. A single locked database
+  // transaction must perform the credit, fee accounting and idempotency check.
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/settle_paystack_funding`, {
+    method: 'POST',
+    headers: {
+      apikey: supabaseSecret,
+      Authorization: `Bearer ${supabaseSecret}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      p_reference: reference,
+      p_user_id: userId,
+      p_amount_naira: amountNaira,
+      p_gateway_fee_naira: gatewayFeeNaira,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Funding settlement failed (${response.status}).`);
   }
-
-  // 7% fee upfront: 100 Naira = 93 Love Coins, 10,000 Naira = 9,300 Love Coins
-  const v_credit = Math.floor(amountNaira * 0.93);
-  const v_fee = amountNaira - v_credit;
-
-  // Attempt 1: Try RPC settle_paystack_funding
-  try {
-    const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/settle_paystack_funding`, {
-      method: 'POST',
-      headers: {
-        apikey: supabaseSecret,
-        Authorization: `Bearer ${supabaseSecret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        p_reference: reference,
-        p_user_id: userId,
-        p_amount_naira: amountNaira,
-      }),
-    });
-    if (rpcRes.ok) {
-      const settlement = (await rpcRes.json()) as any;
-      return {
-        status: 'succeeded',
-        credited_coins: settlement?.credited_coins ?? v_credit,
-        idempotent: Boolean(settlement?.idempotent),
-      };
-    }
-  } catch {
-    // Continue to fallback
-  }
-
-  // Attempt 2: Direct REST fallback via service_role key
-  const headers = {
-    apikey: supabaseSecret,
-    Authorization: `Bearer ${supabaseSecret}`,
-    'Content-Type': 'application/json',
+  const result = await response.json() as {
+    status?: string;
+    credited_coins?: number;
+    idempotent?: boolean;
   };
-
-  // Upsert payment_events
-  await fetch(`${supabaseUrl}/rest/v1/payment_events`, {
-    method: 'POST',
-    headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({
-      reference,
-      user_id: userId,
-      amount_naira: amountNaira,
-      credited_coins: v_credit,
-      fee_coins: v_fee,
-      status: 'succeeded',
-      settled_at: new Date().toISOString(),
-    }),
-  }).catch(() => undefined);
-
-  // Update or insert wallets
-  try {
-    const wRes = await fetch(
-      `${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(userId)}&select=love_coins_balance`,
-      { headers },
-    );
-    const wRows = wRes.ok ? ((await wRes.json()) as any[]) : [];
-    if (wRows.length > 0) {
-      const currentBal = Number(wRows[0]?.love_coins_balance || 0);
-      await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(userId)}`, {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({
-          love_coins_balance: currentBal + v_credit,
-          updated_at: new Date().toISOString(),
-        }),
-      });
-    } else {
-      await fetch(`${supabaseUrl}/rest/v1/wallets`, {
-        method: 'POST',
-        headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({
-          user_id: userId,
-          love_coins_balance: v_credit,
-          updated_at: new Date().toISOString(),
-        }),
-      });
-    }
-  } catch (err) {
-    console.error('Wallet balance update error:', err);
+  if (result.status !== 'succeeded' || !Number.isFinite(Number(result.credited_coins))) {
+    throw new Error('Funding settlement returned an invalid result.');
   }
-
-  // Record transactions (best-effort)
-  await fetch(`${supabaseUrl}/rest/v1/wallet_transactions`, {
-    method: 'POST',
-    headers: { ...headers, Prefer: 'resolution=ignore-duplicates' },
-    body: JSON.stringify({
-      user_id: userId,
-      kind: 'paystack_funding',
-      coins_delta: v_credit,
-      reference,
-    }),
-  }).catch(() => undefined);
-
-  await fetch(`${supabaseUrl}/rest/v1/platform_fee_transactions`, {
-    method: 'POST',
-    headers: { ...headers, Prefer: 'resolution=ignore-duplicates' },
-    body: JSON.stringify({
-      source: 'wallet_funding',
-      reference,
-      coins: v_fee,
-    }),
-  }).catch(() => undefined);
-
-  return { status: 'succeeded', credited_coins: v_credit, idempotent: false };
+  return {
+    status: 'succeeded',
+    credited_coins: Number(result.credited_coins),
+    idempotent: Boolean(result.idempotent),
+  };
 }
 
 async function settleDirectGift(
@@ -140,6 +47,7 @@ async function settleDirectGift(
   payment: {
     reference?: string;
     amount?: number;
+    fees?: number;
     customer?: { email?: string };
     metadata?: Record<string, any>;
   },
@@ -148,155 +56,66 @@ async function settleDirectGift(
   const metadata = payment.metadata || {};
   const giftData = metadata.gift_data || {};
   const giftId = metadata.gift_id || giftData.giftId || reference;
-  const amountNaira = Math.floor(Number(payment.amount || 0) / 100) || Number(metadata.amount_naira || giftData.amountNaira || 0);
+  const amountNaira = Math.floor(Number(payment.amount) / 100);
 
   const recipientUsername = String(metadata.recipient_username || giftData.recipientUsername || '').replace(/^@/, '');
-  const recipientEmail = String(metadata.recipient_email || giftData.recipientEmail || '').toLowerCase();
+  const recipientEmail = String(metadata.recipient_email || giftData.recipientEmail || '').trim().toLowerCase();
   const recipientName = metadata.recipient_name || giftData.recipientName || (recipientUsername ? `@${recipientUsername}` : 'You');
   const senderName = metadata.sender_name || giftData.senderName || 'A Friend';
   const senderEmail = payment.customer?.email || giftData.senderEmail || undefined;
 
-  const creditedCoins = Math.floor(amountNaira * 0.93);
-  const platformFee = amountNaira - creditedCoins;
-
-  // 1. Check idempotency
-  try {
-    const checkRes = await fetch(
-      `${supabaseUrl}/rest/v1/payment_events?reference=eq.${encodeURIComponent(reference)}&select=status,credited_coins`,
-      { headers: { apikey: supabaseSecret, Authorization: `Bearer ${supabaseSecret}` } },
-    );
-    if (checkRes.ok) {
-      const rows = (await checkRes.json()) as any[];
-      if (rows[0]?.status === 'succeeded') {
-        return { status: 'succeeded', gift_id: giftId, credited_coins: rows[0].credited_coins, idempotent: true };
-      }
-    }
-  } catch {
-    // Continue
+  if (!Number.isInteger(amountNaira) || amountNaira < 1) {
+    throw new Error('Invalid verified gift amount.');
   }
-
-  const headers = {
-    apikey: supabaseSecret,
-    Authorization: `Bearer ${supabaseSecret}`,
-    'Content-Type': 'application/json',
-  };
-
-  // 2. Save gift into Supabase public.gifts
+  // A direct gift is a recipient earning, never spendable Love Coins.
+  // The database performs the gift write, pending credit and fee ledger atomically.
   const giftPayload = {
     id: giftId,
     checkout_attempt_id: reference,
-    created_at: new Date().toISOString(),
     sender_name: senderName,
     sender_email: senderEmail || null,
     recipient_name: recipientName,
     recipient_email: recipientEmail || null,
-    promise_text: giftData.promiseText || 'Showing you love ✨',
+    promise_text: giftData.promiseText || 'Showing you love',
     message_text: giftData.messageText || null,
     emote: giftData.emote || 'heart-burst',
     amount_naira: amountNaira,
     coins_spent: amountNaira,
-    platform_fee_naira: platformFee,
-    recipient_earnings_naira: creditedCoins,
     has_voice_note: Boolean(giftData.hasVoiceNote),
     voice_note_source: giftData.voiceNoteSource || 'none',
     voice_note_duration_sec: giftData.voiceNoteDurationSec || null,
-    snapshot: giftData.snapshot || giftData.catalogItem || {
-      id: 'gift_card',
-      catalogId: 'gift_card',
-      artworkId: 'little-heart',
-      name: 'Showmelove Gift',
-      priceNaira: amountNaira,
-      animationType: 'bloom',
-      themeColor: '#FF2D78',
-      accentColor: '#3C1630',
-    },
-    claimed_at: null,
-    claimed_by_email: null,
+    voice_note_url: giftData.voiceNoteUrl || null,
+    snapshot: giftData.snapshot || giftData.catalogItem || null,
   };
-
-  try {
-    await fetch(`${supabaseUrl}/rest/v1/gifts`, {
-      method: 'POST',
-      headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-      body: JSON.stringify(giftPayload),
-    });
-  } catch (err) {
-    console.error('Error inserting gift into Supabase:', err);
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/settle_paystack_direct_gift`, {
+    method: 'POST',
+    headers: {
+      apikey: supabaseSecret,
+      Authorization: `Bearer ${supabaseSecret}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      p_reference: reference,
+      p_amount_naira: amountNaira,
+      p_gateway_fee_naira: Math.max(0, Math.floor(Number(payment.fees || 0) / 100)),
+      p_gift: giftPayload,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Direct gift settlement failed (${response.status}).`);
   }
-
-  // 3. Find recipient in auth.users
-  let recipientUserId: string | null = null;
-  if (recipientEmail) {
-    try {
-      const adminRes = await fetch(
-        `${supabaseUrl}/auth/v1/admin/users?email=${encodeURIComponent(recipientEmail)}`,
-        { headers },
-      );
-      if (adminRes.ok) {
-        const data = (await adminRes.json()) as { users?: Array<{ id: string }> };
-        if (data.users?.[0]?.id) recipientUserId = data.users[0].id;
-      }
-    } catch {
-      // Ignore
-    }
+  const result = await response.json() as {
+    status?: string; gift_id?: string; credited_coins?: number; idempotent?: boolean;
+  };
+  if (result.status !== 'succeeded' || !Number.isFinite(Number(result.credited_coins))) {
+    throw new Error('Direct gift settlement returned an invalid result.');
   }
-
-  // 4. Update recipient wallet
-  if (recipientUserId) {
-    try {
-      const wRes = await fetch(
-        `${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(recipientUserId)}&select=love_coins_balance`,
-        { headers },
-      );
-      const wRows = wRes.ok ? ((await wRes.json()) as any[]) : [];
-      if (wRows.length > 0) {
-        const currentBal = Number(wRows[0]?.love_coins_balance || 0);
-        await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(recipientUserId)}`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify({
-            love_coins_balance: currentBal + creditedCoins,
-            updated_at: new Date().toISOString(),
-          }),
-        });
-      } else {
-        await fetch(`${supabaseUrl}/rest/v1/wallets`, {
-          method: 'POST',
-          headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify({
-            user_id: recipientUserId,
-            love_coins_balance: creditedCoins,
-            updated_at: new Date().toISOString(),
-          }),
-        });
-      }
-    } catch (err) {
-      console.error('Error updating recipient wallet in Supabase:', err);
-    }
-  }
-
-  // 5. Payment event
-  if (recipientUserId) {
-    try {
-      await fetch(`${supabaseUrl}/rest/v1/payment_events`, {
-        method: 'POST',
-        headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({
-          reference,
-          user_id: recipientUserId,
-          amount_naira: amountNaira,
-          credited_coins: creditedCoins,
-          fee_coins: platformFee,
-          status: 'succeeded',
-          settled_at: new Date().toISOString(),
-        }),
-      });
-    } catch {
-      // Ignore
-    }
-  }
-
-  return { status: 'succeeded', gift_id: giftId, credited_coins: creditedCoins, idempotent: false };
+  return {
+    status: 'succeeded',
+    gift_id: String(result.gift_id),
+    credited_coins: Number(result.credited_coins),
+    idempotent: Boolean(result.idempotent),
+  };
 }
 
 export default async function handler(req: any, res: any) {
@@ -385,6 +204,7 @@ export default async function handler(req: any, res: any) {
           status?: string;
           reference?: string;
           amount?: number;
+          fees?: number;
           gateway_response?: string;
           metadata?: { showmelove_user_id?: string };
           customer?: { email?: string };
@@ -393,7 +213,9 @@ export default async function handler(req: any, res: any) {
 
       const payment = verifyData.data;
 
-      if (verifyRes.ok && verifyData.status && payment) {
+      if (verifyRes.ok && verifyData.status && payment &&
+          payment.reference === reference && Number.isInteger(payment.amount) &&
+          Number(payment.amount) > 0) {
         if (payment.status === 'success') {
           // DIRECT GIFT SETTLEMENT
           if ((payment.metadata as any)?.payment_type === 'direct_gift') {
@@ -407,11 +229,7 @@ export default async function handler(req: any, res: any) {
                 settledLive: true,
               });
             }
-            return send(200, {
-              status: 'succeeded',
-              paymentType: 'direct_gift',
-              giftId: (payment.metadata as any)?.gift_id || payment.reference,
-            });
+            return send(200, { status: 'pending', pendingDbSettlement: true });
           }
 
           let userId = payment.metadata?.showmelove_user_id;
@@ -462,6 +280,7 @@ export default async function handler(req: any, res: any) {
               payment.reference || reference,
               userId,
               amountNaira,
+              Math.max(0, Math.floor(Number(payment.fees || 0) / 100)),
             );
 
             return send(200, {
@@ -471,7 +290,7 @@ export default async function handler(req: any, res: any) {
             });
           }
 
-          return send(200, { status: 'succeeded', pendingDbSettlement: true });
+          return send(200, { status: 'pending', pendingDbSettlement: true });
         } else if (payment.status === 'failed' || payment.status === 'reversed') {
           return send(200, { status: 'failed', message: payment.gateway_response || 'Payment declined' });
         } else {

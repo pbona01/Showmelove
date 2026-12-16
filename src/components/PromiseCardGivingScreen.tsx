@@ -86,7 +86,7 @@ export function PromiseCardGivingScreen({
         return;
       }
 
-      const res = submitCheckout({
+      const res = await submitCheckout({
         checkoutAttemptId,
         giftId,
         createdAt: new Date().toISOString(),

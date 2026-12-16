@@ -89,19 +89,22 @@ export function TransactionHistoryScreen({
 
     // Live received sprays from spray_earnings (if not already present via wallet_transactions)
     sprayEarnings.forEach((earning) => {
+      const sent = earning.direction === 'sent';
       const id = `spray_earning_${earning.reference}`;
-      if (seenIds.has(id) || seenIds.has(`${earning.reference}:recipient`) || seenIds.has(`${earning.reference}:pending`)) {
+      if (seenIds.has(id) || seenIds.has(`${earning.reference}:${sent ? 'sender' : 'recipient'}`) || seenIds.has(`${earning.reference}:pending`)) {
         return;
       }
       seenIds.add(id);
       list.push({
         id,
         createdAt: earning.createdAt,
-        title: `Received ${earning.layoutId.toUpperCase()} spray`,
+        title: `${sent ? 'Sent' : 'Received'} ${earning.layoutId.toUpperCase()} spray`,
         category: 'sprays',
-        amountLabel: `+${formatNaira(earning.netCoins)}`,
-        tone: 'positive',
-        details: earning.releasedAt ? 'Settled to withdrawable' : 'Pending · settles next working day',
+        amountLabel: `${sent ? '-' : '+'}${formatCoins(sent ? earning.grossCoins : earning.netCoins)}`,
+        tone: sent ? 'accent' : 'positive',
+        details: sent ? `Includes ${formatCoins(earning.feeCoins)} platform fee`
+          : earning.releasedAt ? 'Available to withdraw'
+          : `Pending until ${new Date(earning.availableAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })}`,
       });
     });
 

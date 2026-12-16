@@ -75,21 +75,17 @@ export default async function handler(req: any, res: any) {
           error: data.message || 'Could not resolve account name. Check the account number and bank.',
         }),
       );
-    } catch (err: any) {
-      // Fall through to simulated fallback if network error
+    } catch {
+      // A bank account must never be treated as verified after a network error.
     }
   }
 
-  // Simulated fallback for demo/test mode
-  res.statusCode = 200;
+  res.statusCode = 503;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   return res.end(
     JSON.stringify({
-      ok: true,
-      account_name: 'ACCOUNT HOLDER (TEST MODE)',
-      account_number: accountNumber,
-      bank_code: bankCode,
-      simulated: true,
+      ok: false,
+      error: 'Bank account verification is unavailable. Try again later.',
     }),
   );
 }

@@ -78,7 +78,7 @@ export function InboxAndWalletScreen({
     .replace(/^@/, '')
     .toLowerCase();
   const pendingSprayCoins = sprayEarnings
-    .filter((earning) => !earning.releasedAt)
+    .filter((earning) => earning.direction === 'received' && !earning.releasedAt)
     .reduce((sum, earning) => sum + earning.netCoins, 0);
 
   const onTheWayBalance = Math.max(currentWallet.pendingEarningsNaira ?? 0, pendingSprayCoins);
@@ -87,7 +87,7 @@ export function InboxAndWalletScreen({
   const nextSettlementMs = (() => {
     const timestamps: number[] = [];
     for (const earning of sprayEarnings) {
-      if (!earning.releasedAt && earning.availableAt) {
+      if (earning.direction === 'received' && !earning.releasedAt && earning.availableAt) {
         const ts = Date.parse(earning.availableAt);
         if (Number.isFinite(ts)) timestamps.push(ts);
       }
@@ -336,16 +336,16 @@ export function InboxAndWalletScreen({
         </section>
       )}
 
-      {showReceivedSection && sprayEarnings.length > 0 && (
+      {showReceivedSection && sprayEarnings.some((earning) => earning.direction === 'received') && (
         <section className="apple-card rounded-[26px] p-5 space-y-3" aria-labelledby="received-sprays-heading">
           <h2 id="received-sprays-heading" className="text-lg font-bold text-[var(--text-primary)]">
-            Received sprays ({sprayEarnings.length})
+            Received sprays ({sprayEarnings.filter((earning) => earning.direction === 'received').length})
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Spray earnings become withdrawable at 9:00 AM Lagos time on the next working day.
+            Spray earnings become withdrawable at 11:00 AM Lagos time on the next working day.
           </p>
           <div className="divide-y divide-[var(--border-subtle)]">
-            {sprayEarnings.map((earning) => (
+            {sprayEarnings.filter((earning) => earning.direction === 'received').map((earning) => (
               <div key={earning.reference} className="flex items-center justify-between gap-3 py-3 text-sm">
                 <div>
                   <p className="font-semibold text-[var(--text-primary)]">{earning.layoutId.toUpperCase()} spray</p>

@@ -86,14 +86,7 @@ begin
 
   return new;
 exception when unique_violation then
-  -- Never block auth.users creation on a stale profile username collision
-  v_username := 'member_' || left(replace(new.id::text, '-', ''), 10);
-  insert into public.profiles(id, username, display_name, updated_at)
-  values (new.id, v_username, v_display_name, now())
-  on conflict (id) do update
-    set display_name = excluded.display_name,
-        updated_at = now();
-  return new;
+  raise exception 'Username already taken' using errcode = '23505';
 end;
 $profile_sync$;
 

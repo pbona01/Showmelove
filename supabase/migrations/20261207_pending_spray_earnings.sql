@@ -70,7 +70,7 @@ begin
   v_local_date := (now() at time zone 'Africa/Lagos')::date;
   v_days := case extract(isodow from v_local_date)
     when 5 then 3 when 6 then 2 else 1 end;
-  v_available_at := ((v_local_date + v_days)::timestamp + time '09:00') at time zone 'Africa/Lagos';
+  v_available_at := ((v_local_date + v_days) + time '09:00') at time zone 'Africa/Lagos';
 
   update public.wallets set love_coins_balance = love_coins_balance - p_gross_coins,
     updated_at = now() where user_id = p_sender_id;

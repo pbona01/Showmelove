@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
@@ -23,7 +23,6 @@ import {
 } from '../config/economy';
 import { NIGERIAN_BANKS, findBankByName, findBankByCode } from '../config/banks';
 import { useShowmelove } from '../context/ShowmeloveContext';
-import { supabase } from '../lib/supabase';
 import { PurpleGiftBoxSvg } from './GiftArtwork';
 import { BottomSheet, Button, InputField } from './ui/DesignSystem';
 import {
@@ -56,7 +55,6 @@ export function WithdrawScreen({
     state,
     currentWallet,
     submitWithdrawal,
-    resolvePayout,
     updateDefaultBankAccount,
   } = useShowmelove();
 
@@ -82,13 +80,16 @@ export function WithdrawScreen({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
+  const withdrawalReference = useRef<string | null>(null);
   const [successReceipt, setSuccessReceipt] = useState<{
     amountNaira: number;
     netNaira: number;
     bankName: string;
     maskedAccount: string;
-    isAutoProcessed: boolean;
+    status: string;
   } | null>(null);
+
+  useEffect(() => { withdrawalReference.current = null; }, [amountInput, accountNumber, bankCode]);
 
   // Live account name resolution via Paystack/NIBSS
   useEffect(() => {
@@ -119,6 +120,8 @@ export function WithdrawScreen({
       .catch(() => {
         if (!isMounted) return;
         setIsResolvingAccount(false);
+        setResolvedAccountName(null);
+        setResolveError('Bank verification is unavailable. Please try again.');
       });
 
     return () => {
@@ -165,8 +168,13 @@ export function WithdrawScreen({
       );
       return;
     }
-    if (!bankName.trim() || !accountNumber.trim() || !accountName.trim()) {
-      setError('Link a complete Nigerian bank account before withdrawing.');
+    if (parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA) {
+      setError(`Maximum per withdrawal is ${formatNaira(ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA)}. Use a smaller amount.`);
+      return;
+    }
+    if (!bankName.trim() || !/^\d{10}$/.test(accountNumber.trim()) ||
+        !resolvedAccountName || accountName !== resolvedAccountName || isResolvingAccount) {
+      setError('Verify your bank account before withdrawing.');
       setBankSheetOpen(true);
       return;
     }
@@ -175,66 +183,21 @@ export function WithdrawScreen({
 
   const handleConfirmWithdrawal = async () => {
     setIsSubmittingWithdrawal(true);
-    const res = submitWithdrawal(parsedAmount, {
+    withdrawalReference.current ||= `wd_${crypto.randomUUID().replace(/-/g, '')}`;
+    const res = await submitWithdrawal(parsedAmount, {
       bankName: bankName.trim(),
       bankCode: bankCode,
       accountNumber: accountNumber.trim(),
       accountName: accountName.trim(),
-    });
+    }, withdrawalReference.current);
     if (!res.ok) {
+      if (/balance was returned|Start a new withdrawal/i.test(res.error || '')) withdrawalReference.current = null;
       setError(res.error || 'Could not request withdrawal.');
       setConfirming(false);
       setIsSubmittingWithdrawal(false);
       return;
     }
-
-    const isAbove2M = parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA;
-
-    // For withdrawals <= 2M, execute authenticated Paystack transfer and check real status
-    if (!isAbove2M && res.payoutId) {
-      try {
-        const sessionRes = supabase ? await supabase.auth.getSession() : null;
-        const accessToken = sessionRes?.data?.session?.access_token;
-        if (accessToken) {
-          const transferRes = await fetch('/api/paystack/transfer', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({
-              payoutId: res.payoutId,
-              amountNaira: summary.netReceivedNaira,
-              accountNumber: accountNumber.trim(),
-              bankCode: bankCode,
-              bankName: bankName.trim(),
-              accountName: accountName.trim(),
-            }),
-          });
-          const transferData = (await transferRes.json().catch(() => ({}))) as {
-            ok?: boolean;
-            error?: string;
-          };
-          if (!transferRes.ok || !transferData.ok) {
-            const failMsg = transferData.error || 'Paystack transfer failed. Your balance has been refunded.';
-            resolvePayout(res.payoutId, 'failed', failMsg);
-            setError(failMsg);
-            setConfirming(false);
-            setIsSubmittingWithdrawal(false);
-            return;
-          }
-        }
-      } catch {
-        const failMsg = 'Network error contacting payout service. Your balance has been refunded.';
-        resolvePayout(res.payoutId, 'failed', failMsg);
-        setError(failMsg);
-        setConfirming(false);
-        setIsSubmittingWithdrawal(false);
-        return;
-      }
-      resolvePayout(res.payoutId, 'completed');
-    }
-
+    withdrawalReference.current = null;
     setConfirming(false);
     setIsSubmittingWithdrawal(false);
     setSuccessReceipt({
@@ -242,13 +205,14 @@ export function WithdrawScreen({
       netNaira: summary.netReceivedNaira,
       bankName: bankName.trim(),
       maskedAccount: maskAccountNumber(accountNumber),
-      isAutoProcessed: !isAbove2M,
+      status: res.status || 'submitted',
     });
   };
 
   const handleSaveBankDetails = () => {
-    if (!bankName.trim() || accountNumber.trim().length !== 10 || !accountName.trim()) {
-      setError('Enter a valid bank name, 10-digit NUBAN account number, and account name.');
+    if (!bankName.trim() || !/^\d{10}$/.test(accountNumber.trim()) ||
+        !resolvedAccountName || accountName !== resolvedAccountName) {
+      setError('Enter a 10-digit account number and wait for bank verification.');
       return;
     }
     updateDefaultBankAccount({
@@ -368,24 +332,17 @@ export function WithdrawScreen({
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                       </motion.span>
                       <span>
-                        {successReceipt.isAutoProcessed
-                          ? 'Withdrawal Dispatched (Instant Payout)'
-                          : 'Withdrawal Submitted (Pending Review)'}
+                        {successReceipt.status === 'paid' ? 'Withdrawal paid' : 'Withdrawal request received'}
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-                      {successReceipt.isAutoProcessed ? (
-                        <>
-                          {formatNaira(successReceipt.netNaira)} sent to{' '}
-                          <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}). Funds have been automatically dispatched via Paystack.
-                        </>
-                      ) : (
-                        <>
-                          {formatNaira(successReceipt.netNaira)} queued for{' '}
-                          <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}).
-                          Because this withdrawal exceeds ₦2,000,000, it is undergoing Super Admin security review before disbursement.
-                        </>
-                      )}
+                      {formatNaira(successReceipt.netNaira)} to{' '}
+                      <strong>{successReceipt.bankName}</strong> ({successReceipt.maskedAccount}).{' '}
+                      {successReceipt.status === 'paid'
+                        ? 'Paystack confirmed the transfer.'
+                        : successReceipt.status === 'approval_required'
+                          ? 'Paystack requires business approval. The status will update after approval.'
+                          : 'We will mark it paid after Paystack confirms the transfer.'}
                     </p>
                   </div>
                 </ReceiptPrintCard>
@@ -454,7 +411,7 @@ export function WithdrawScreen({
                         <button
                           type="button"
                           onClick={() =>
-                            setAmountInput(String(currentWallet.availableEarningsNaira))
+                            setAmountInput(String(Math.min(currentWallet.availableEarningsNaira, ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA)))
                           }
                           data-testid="withdraw-max-btn"
                           className="min-h-[32px] px-3 py-1 rounded-full bg-[#FFEAF2] dark:bg-[#2F1426] border border-[#E10B5C]/30 dark:border-[#FF2A85]/40 text-xs font-bold text-[#E10B5C] dark:text-[#FF66A8] hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
@@ -555,11 +512,7 @@ export function WithdrawScreen({
                       className="flex-1"
                       loading={isSubmittingWithdrawal}
                       loadingLabel="Processing Transfer…"
-                      label={
-                        parsedAmount > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA
-                          ? 'Hold to Request Review'
-                          : 'Hold to Withdraw Now'
-                      }
+                      label="Hold to request withdrawal"
                       holdingLabel="Keep holding to confirm…"
                       onConfirm={handleConfirmWithdrawal}
                       data-testid="withdraw-confirm-btn"
@@ -647,9 +600,7 @@ export function WithdrawScreen({
 
                     {payout.status === 'pending' && (
                       <p className="text-[11px] text-amber-500 font-semibold pt-1">
-                        {payout.amountNaira > ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA
-                          ? 'Under Super Admin review (> ₦2,000,000)'
-                          : 'Processing via Paystack automated transfer…'}
+                        Processing with Paystack. We will update this when the bank confirms it.
                       </p>
                     )}
                   </div>

@@ -26,7 +26,7 @@ begin
   else
     v_days_to_add := 1; -- Mon-Thu -> Next day
   end if;
-  return (((v_local + v_days_to_add)::timestamp + time '11:00') at time zone 'Africa/Lagos');
+  return (((v_local + v_days_to_add) + time '11:00') at time zone 'Africa/Lagos');
 end;
 $$;
 

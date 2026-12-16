@@ -1,189 +1,158 @@
-/**
- * Secure, authenticated, balance-locked Paystack user bank payout endpoint.
- * 1. Verifies the user's Supabase JWT (`Authorization: Bearer <token>`).
- * 2. Reserves & locks the user's withdrawable balance via `reserve_user_withdrawal` RPC.
- * 3. For payouts <= ₦2,000,000, creates a Paystack NUBAN recipient & dispatches transfer.
- * 4. Calls `finalize_user_withdrawal` (`paid` or `failed` with automatic refund).
- */
+import crypto from 'crypto';
+
+type Row = { reference: string; user_id: string; amount_coins: number; bank_code: string;
+  bank_name: string; account_number: string; account_name: string; recipient_code: string;
+  transfer_code: string | null; status: string; failure_reason: string | null;
+  created_at: string; settled_at: string | null };
+
 function reply(res: any, status: number, body: Record<string, unknown>) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(body));
 }
 
-function required(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing server environment variable: ${name}`);
-  return value;
-}
-
-async function callRpc(
-  base: string,
-  secret: string,
-  fnName: string,
-  payload: Record<string, unknown>,
-) {
-  const res = await fetch(`${base}/rest/v1/rpc/${fnName}`, {
-    method: 'POST',
-    headers: {
-      apikey: secret,
-      Authorization: `Bearer ${secret}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, data };
-}
-
 export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') return reply(res, 405, { ok: false, error: 'Method not allowed' });
+  if (!['GET', 'POST'].includes(req.method)) return reply(res, 405, { error: 'Method not allowed' });
+  const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const secret = (process.env.SUPABASE_SECRET_KEY || '').trim();
+  const publishable = (process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '').trim();
+  const paystack = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+  if (!base || !secret || !publishable || !paystack) return reply(res, 503, { error: 'Withdrawal service is not configured.' });
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return reply(res, 401, { error: 'Sign in to withdraw.' });
+  const auth = await fetch(`${base}/auth/v1/user`, {
+    headers: { apikey: publishable, Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!auth?.ok) return reply(res, 401, { error: 'Your session expired. Sign in again.' });
+  const user = await auth.json() as { id?: string; email_confirmed_at?: string };
+  if (!user.id || !user.email_confirmed_at) return reply(res, 403, { error: 'Verify your email before withdrawing.' });
+  const dbHeaders = { apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' };
+  const payHeaders = { Authorization: `Bearer ${paystack}`, 'Content-Type': 'application/json' };
+  const rpc = async (name: string, body: Record<string, unknown>) => {
+    const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
+      method: 'POST', headers: dbHeaders, body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`Withdrawal settlement unavailable (${response.status}).`);
+    return response.json();
+  };
+  const rows = async (reference?: string): Promise<Row[]> => {
+    const query = reference
+      ? `reference=eq.${encodeURIComponent(reference)}&user_id=eq.${user.id}`
+      : `user_id=eq.${user.id}&order=created_at.desc&limit=50`;
+    const response = await fetch(`${base}/rest/v1/user_withdrawals?${query}&select=*`, { headers: dbHeaders });
+    if (!response.ok) throw new Error('Could not load withdrawal history.');
+    return response.json() as Promise<Row[]>;
+  };
+  const reconcile = async (row: Row) => {
+    if (!['reserved', 'submitted', 'approval_required'].includes(row.status)) return;
+    const response = await fetch(`https://api.paystack.co/transfer/verify/${encodeURIComponent(row.reference)}`, {
+      headers: payHeaders,
+    }).catch(() => null);
+    if (!response?.ok) return;
+    const body = await response.json() as { status?: boolean; data?: { status?: string; reference?: string; transfer_code?: string } };
+    if (!body.status || body.data?.reference !== row.reference) return;
+    const status = body.data.status;
+    if (status === 'success' || status === 'failed' || status === 'reversed') {
+      await rpc('update_user_withdrawal', { p_reference: row.reference,
+        p_status: status === 'success' ? 'paid' : status,
+        p_transfer_code: body.data.transfer_code || null });
+    }
+  };
 
   try {
-    const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (!token) {
-      return reply(res, 401, { ok: false, error: 'Sign in before requesting a bank withdrawal.' });
+    if (req.method === 'GET') {
+      let list = await rows();
+      await Promise.allSettled(list.filter((row) => ['reserved', 'submitted', 'approval_required'].includes(row.status)).slice(0, 3).map(reconcile));
+      list = await rows();
+      return reply(res, 200, { ok: true, withdrawals: list });
     }
-
-    const base = required('SUPABASE_URL').replace(/\/$/, '');
-    const publishable = process.env.SUPABASE_PUBLISHABLE_KEY?.trim() || process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
-    const secret = required('SUPABASE_SECRET_KEY');
-    const paystackSecret = required('PAYSTACK_SECRET_KEY');
-    if (!publishable) throw new Error('Missing server environment variable: SUPABASE_PUBLISHABLE_KEY');
-
-    // Verify signed-in user via Supabase Auth
-    const userRes = await fetch(`${base}/auth/v1/user`, {
-      headers: { apikey: publishable, Authorization: `Bearer ${token}` },
-    });
-    if (!userRes.ok) {
-      return reply(res, 401, { ok: false, error: 'Your sign-in session has expired. Sign in again.' });
+    const input = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    const amount = Number(input.amountNaira);
+    const accountNumber = String(input.accountNumber || '').trim();
+    const bankCode = String(input.bankCode || '').trim();
+    const bankName = String(input.bankName || '').trim().slice(0, 100);
+    const reference = String(input.reference || `wd_${crypto.randomUUID().replace(/-/g, '')}`);
+    if (!Number.isInteger(amount) || amount < 100 || amount > 2_000_000 ||
+        !/^\d{10}$/.test(accountNumber) || !/^\d{2,6}$/.test(bankCode) ||
+        !/^wd_[a-f0-9]{32}$/.test(reference)) {
+      return reply(res, 400, { error: 'Enter a valid amount (100–2,000,000 Love Coins) and bank account.' });
     }
-    const user = (await userRes.json()) as { id?: string; email?: string };
-    if (!user?.id) {
-      return reply(res, 401, { ok: false, error: 'Invalid user session.' });
+    const existing = (await rows(reference))[0];
+    if (existing && (existing.amount_coins !== amount || existing.account_number !== accountNumber || existing.bank_code !== bankCode)) {
+      return reply(res, 409, { error: 'This withdrawal reference belongs to another request.' });
     }
-
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const reference = String(body.payoutId || `wd_${Date.now()}`).trim().slice(0, 100);
-    const amountNaira = Math.round(Number(body.amountNaira || 0));
-    const accountNumber = String(body.accountNumber || '').trim().replace(/\D/g, '');
-    const bankCode = String(body.bankCode || '').trim();
-    const bankName = String(body.bankName || 'Nigerian Bank').trim();
-    const accountName = String(body.accountName || '').trim();
-
-    if (!Number.isInteger(amountNaira) || amountNaira < 100) {
-      return reply(res, 400, { ok: false, error: 'Minimum withdrawal is ₦100.' });
+    if (existing) {
+      await reconcile(existing);
+      const latest = (await rows(reference))[0];
+      if (latest.status === 'failed' || latest.status === 'reversed') {
+        return reply(res, 422, { error: 'This transfer failed and your balance was returned. Start a new withdrawal.' });
+      }
+      if (latest.status !== 'reserved') return reply(res, 200, { ok: true, withdrawal: latest });
     }
-    if (accountNumber.length !== 10 || !bankCode || !accountName) {
-      return reply(res, 400, { ok: false, error: 'Complete bank name, 10-digit NUBAN, and account name are required.' });
-    }
-
-    // Atomically verify and reserve withdrawable balance in Postgres
-    const reserve = await callRpc(base, secret, 'reserve_user_withdrawal', {
-      p_reference: reference,
-      p_user_id: user.id,
-      p_gross_amount_naira: amountNaira,
-      p_bank_code: bankCode,
-      p_bank_name: bankName,
-      p_account_number: accountNumber,
-      p_account_name: accountName,
-    });
-
-    if (!reserve.ok || !reserve.data?.ok) {
-      return reply(res, 400, {
-        ok: false,
-        error: String(reserve.data?.message || 'Insufficient Available to withdraw balance.'),
+    let recipientCode: string | undefined = existing?.recipient_code;
+    if (!recipientCode) {
+      const verification = await fetch(
+        `https://api.paystack.co/bank/resolve?account_number=${accountNumber}&bank_code=${bankCode}`,
+        { headers: payHeaders },
+      );
+      const verified = await verification.json() as { status?: boolean; message?: string;
+        data?: { account_number?: string; account_name?: string } };
+      if (!verification.ok || !verified.status || verified.data?.account_number !== accountNumber ||
+          !verified.data.account_name) return reply(res, 422, { error: verified.message || 'Could not verify bank account.' });
+      const created = await fetch('https://api.paystack.co/transferrecipient', {
+        method: 'POST', headers: payHeaders,
+        body: JSON.stringify({ type: 'nuban', name: verified.data.account_name,
+          account_number: accountNumber, bank_code: bankCode, currency: 'NGN' }),
       });
+      const recipient = await created.json() as { status?: boolean; message?: string; data?: { recipient_code?: string } };
+      recipientCode = recipient.data?.recipient_code;
+      if (!created.ok || !recipient.status || !recipientCode) {
+        return reply(res, 422, { error: recipient.message || 'Could not create bank recipient.' });
+      }
+      await rpc('reserve_user_withdrawal', { p_reference: reference, p_user_id: user.id,
+        p_amount_coins: amount, p_bank_code: bankCode, p_bank_name: bankName,
+        p_account_number: accountNumber, p_account_name: verified.data.account_name,
+        p_recipient_code: recipientCode });
     }
-
-    // High-value withdrawals (> ₦2,000,000) stay in pending_review for Super Admin
-    if (reserve.data.status === 'pending_review') {
-      return reply(res, 200, {
-        ok: true,
-        status: 'pending_review',
-        reference,
-      });
+    const transferResponse = await fetch('https://api.paystack.co/transfer', {
+      method: 'POST', headers: payHeaders,
+      body: JSON.stringify({ source: 'balance', amount: amount * 100,
+        recipient: recipientCode, reference, reason: 'Showmelove Gifted Rewards withdrawal' }),
+    }).catch(() => null);
+    if (!transferResponse) return reply(res, 202, { ok: true, pending: true, reference,
+      message: 'We are checking the transfer status. Your withdrawal is safely reserved.' });
+    const transfer = await transferResponse.json().catch(() => ({})) as { status?: boolean; message?: string;
+      data?: { status?: string; reference?: string; transfer_code?: string } };
+    if (!transferResponse.ok || !transfer.status) {
+      const current = (await rows(reference))[0];
+      await reconcile(current);
+      const checked = (await rows(reference))[0];
+      if (checked.status === 'failed' || checked.status === 'reversed') {
+        return reply(res, 422, { error: transfer.message || 'Transfer could not be completed. Your balance was returned.' });
+      }
+      if (checked.status === 'paid') return reply(res, 200, { ok: true, withdrawal: checked });
+      return reply(res, 202, { ok: true, pending: true, reference,
+        message: transfer.message || 'Transfer status is being checked. Your balance remains reserved.' });
     }
-
-    const netNaira = Number(reserve.data.net_amount_naira || amountNaira);
-    const paystackHeaders = {
-      Authorization: `Bearer ${paystackSecret}`,
-      'Content-Type': 'application/json',
-    };
-
-    // 1. Create Paystack Transfer Recipient
-    const recipientRes = await fetch('https://api.paystack.co/transferrecipient', {
-      method: 'POST',
-      headers: paystackHeaders,
-      body: JSON.stringify({
-        type: 'nuban',
-        name: accountName,
-        account_number: accountNumber,
-        bank_code: bankCode,
-        currency: 'NGN',
-      }),
-    });
-    const recipientJson = (await recipientRes.json().catch(() => ({}))) as {
-      status?: boolean;
-      message?: string;
-      data?: { recipient_code?: string };
-    };
-
-    if (!recipientRes.ok || !recipientJson.status || !recipientJson.data?.recipient_code) {
-      const reason = recipientJson.message || 'Could not register bank recipient with Paystack.';
-      await callRpc(base, secret, 'finalize_user_withdrawal', {
-        p_reference: reference,
-        p_status: 'failed',
-        p_failure_reason: reason,
-      });
-      return reply(res, 400, { ok: false, error: reason });
+    if (transfer.data?.reference !== reference) throw new Error('Transfer reference mismatch.');
+    const status = transfer.data.status === 'otp' ? 'approval_required'
+      : transfer.data.status === 'success' ? 'paid'
+      : transfer.data.status === 'failed' || transfer.data.status === 'reversed'
+        ? transfer.data.status : 'submitted';
+    try {
+      await rpc('update_user_withdrawal', { p_reference: reference, p_status: status,
+        p_transfer_code: transfer.data.transfer_code || null });
+    } catch (error) {
+      // A webhook can settle the request before this response is processed.
+      const latest = (await rows(reference))[0];
+      if (!['paid', 'failed', 'reversed'].includes(latest.status)) throw error;
     }
-
-    // 2. Initiate Paystack Transfer (amount in kobo)
-    const transferRes = await fetch('https://api.paystack.co/transfer', {
-      method: 'POST',
-      headers: paystackHeaders,
-      body: JSON.stringify({
-        source: 'balance',
-        amount: netNaira * 100,
-        recipient: recipientJson.data.recipient_code,
-        reference,
-        reason: `Showmelove payout (${reference})`,
-      }),
-    });
-    const transferJson = (await transferRes.json().catch(() => ({}))) as {
-      status?: boolean;
-      message?: string;
-      data?: { transfer_code?: string; status?: string };
-    };
-
-    if (!transferRes.ok || !transferJson.status) {
-      const reason = transferJson.message || 'Paystack transfer could not be dispatched.';
-      await callRpc(base, secret, 'finalize_user_withdrawal', {
-        p_reference: reference,
-        p_status: 'failed',
-        p_failure_reason: reason,
-      });
-      return reply(res, 502, { ok: false, error: reason });
+    const latest = (await rows(reference))[0];
+    if (latest.status === 'failed' || latest.status === 'reversed') {
+      return reply(res, 422, { error: 'Transfer failed. Your reserved balance was returned.' });
     }
-
-    await callRpc(base, secret, 'finalize_user_withdrawal', {
-      p_reference: reference,
-      p_status: 'paid',
-      p_transfer_code: transferJson.data?.transfer_code || null,
-    });
-
-    return reply(res, 200, {
-      ok: true,
-      status: 'paid',
-      reference,
-      transferCode: transferJson.data?.transfer_code || null,
-    });
+    return reply(res, 200, { ok: true, withdrawal: latest });
   } catch (error) {
-    return reply(res, 500, {
-      ok: false,
-      error: error instanceof Error ? error.message : 'Withdrawal service is temporarily unavailable.',
-    });
+    return reply(res, 503, { error: error instanceof Error ? error.message : 'Withdrawal unavailable. Please try again.' });
   }
 }

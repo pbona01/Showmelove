@@ -12,6 +12,7 @@ import type {
   CollectionId,
   DemoBankAccount,
   GiftCatalogItem,
+  PayoutRequest,
   SentGift,
   SprayLayoutId,
   ShowmeloveStoreState,
@@ -21,11 +22,10 @@ import type {
 import {
   buyLoveCoins,
   claimGiftIdempotent,
-  createPaidGiftIdempotent,
+  createGiftSnapshot,
   ensureWallet,
   markGiftRevealed as applyMarkGiftRevealed,
   normalizeEmail,
-  requestWithdrawal,
   resolveWithdrawal,
   settleDuePendingEarnings,
   settleLoveCoinSpray,
@@ -33,7 +33,6 @@ import {
   type ComposeGiftDraft,
   type CheckoutResult,
 } from '../services/giftRules';
-import { isSettledByNextWorkingDay } from '../config/economy';
 import { showmeloveStorage } from '../services/storage';
 import { audioStorage } from '../services/audioStorage';
 import { cacheUsername, cachedUsername } from '../services/usernameCache';
@@ -41,7 +40,6 @@ import { supabase } from '../lib/supabase';
 import {
   fetchIncomingGiftsForUser,
   fetchSharedGiftFromSupabase,
-  publishGiftToSupabase,
 } from '../services/supabaseBridge';
 
 interface ShowmeloveContextValue {
@@ -51,7 +49,7 @@ interface ShowmeloveContextValue {
   switchRole: (role: UserRole) => void;
   signInDemoEmail: (email: string, displayName?: string) => void;
   resetDemo: () => Promise<void>;
-  submitCheckout: (draft: ComposeGiftDraft) => CheckoutResult;
+  submitCheckout: (draft: ComposeGiftDraft) => Promise<CheckoutResult>;
   purchaseLoveCoins: (coins: number) => { ok: boolean; error?: string };
   sprayLoveCoins: (input: { coins: number; recipientEmail?: string; layoutId: SprayLayoutId }) => Promise<{ ok: boolean; error?: string }>;
   markGiftRevealed: (giftId: string) => void;
@@ -61,7 +59,8 @@ interface ShowmeloveContextValue {
   submitWithdrawal: (
     amountNaira: number,
     bankAccount: DemoBankAccount,
-  ) => { ok: boolean; error?: string; payoutId?: string };
+    reference: string,
+  ) => Promise<{ ok: boolean; error?: string; payoutId?: string; status?: string }>;
   resolvePayout: (
     payoutId: string,
     outcome: 'completed' | 'failed',
@@ -77,6 +76,9 @@ interface ShowmeloveContextValue {
 export interface SprayEarning {
   reference: string;
   layoutId: string;
+  direction: 'sent' | 'received';
+  grossCoins: number;
+  feeCoins: number;
   netCoins: number;
   createdAt: string;
   availableAt: string;
@@ -161,7 +163,9 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         let balanceChanged = false;
         let nextLoveCoins = current.loveCoinsBalance;
         let nextEarnings = current.availableEarningsNaira;
+        let nextReserved = current.reservedEarningsNaira;
         let nextPending = current.pendingEarningsNaira ?? 0;
+        let nextPayoutRequests = prev.payoutRequests;
         const nextCoinTx = [...current.coinTransactions];
         const nextEarnTx = [...current.earningsTransactions];
 
@@ -170,10 +174,38 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
           // These idempotent database operations make earnings available only
           // after the next working-day release time (11:00 AM WAT).
           await supabase.rpc('release_matured_spray_earnings');
+          await supabase.rpc('release_matured_gift_earnings');
           await supabase.rpc('settle_my_due_pending_earnings');
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (sessionData.session?.user.id === targetUserId) {
+            const payoutResponse = await fetch('/api/paystack/transfer', {
+              headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+            }).catch(() => null);
+            if (payoutResponse?.ok) {
+              const result = await payoutResponse.json() as { withdrawals?: Array<{
+                reference: string; amount_coins: number; bank_name: string; bank_code: string;
+                account_number: string; account_name: string; status: string;
+                failure_reason: string | null; created_at: string; settled_at: string | null;
+              }> };
+              if (Array.isArray(result.withdrawals)) {
+                nextPayoutRequests = result.withdrawals.map((row): PayoutRequest => ({
+                  id: row.reference, createdAt: row.created_at,
+                  resolvedAt: row.settled_at || undefined, recipientEmail: normEmail,
+                  amountNaira: Number(row.amount_coins), feeNaira: 0,
+                  netAmountNaira: Number(row.amount_coins),
+                  bankAccount: { bankName: row.bank_name, bankCode: row.bank_code,
+                    accountNumber: row.account_number, accountName: row.account_name },
+                  status: row.status === 'paid' ? 'completed'
+                    : row.status === 'failed' || row.status === 'reversed' ? 'failed' : 'pending',
+                  failureReason: row.failure_reason || undefined,
+                  paystackReference: row.reference,
+                }));
+              }
+            }
+          }
           const { data: walletData, error } = await supabase
             .from('wallets')
-            .select('love_coins_balance,withdrawable_gift_coins_balance,pending_withdrawable_coins_balance')
+            .select('love_coins_balance,withdrawable_gift_coins_balance,pending_withdrawable_coins_balance,reserved_withdrawable_gift_coins_balance')
             .eq('user_id', targetUserId)
             .maybeSingle();
 
@@ -187,32 +219,40 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               nextEarnings = walletData.withdrawable_gift_coins_balance;
               balanceChanged = true;
             }
-            if (typeof walletData.pending_withdrawable_coins_balance === 'number' &&
-                walletData.pending_withdrawable_coins_balance > nextPending) {
-              nextPending = walletData.pending_withdrawable_coins_balance;
+            if (typeof walletData.reserved_withdrawable_gift_coins_balance === 'number' &&
+                current.reservedEarningsNaira !== walletData.reserved_withdrawable_gift_coins_balance) {
+              nextReserved = walletData.reserved_withdrawable_gift_coins_balance;
               balanceChanged = true;
+            }
+            if (typeof walletData.pending_withdrawable_coins_balance === 'number') {
+              nextPending = walletData.pending_withdrawable_coins_balance;
+              if (nextPending !== (current.pendingEarningsNaira ?? 0)) balanceChanged = true;
             }
           }
           const { data: sprayRows } = await supabase
             .from('spray_earnings')
-            .select('reference,layout_id,net_coins,created_at,available_at,released_at')
-            .eq('recipient_id', targetUserId)
+            .select('reference,sender_id,recipient_id,layout_id,gross_coins,fee_coins,net_coins,created_at,available_at,released_at')
+            .or(`sender_id.eq.${targetUserId},recipient_id.eq.${targetUserId}`)
             .order('created_at', { ascending: false })
-            .limit(100);
+            .limit(500);
           if (sprayRows) {
             const mapped = sprayRows.map((row) => ({
               reference: String(row.reference),
               layoutId: String(row.layout_id),
+              direction: row.sender_id === targetUserId ? 'sent' as const : 'received' as const,
+              grossCoins: Number(row.gross_coins),
+              feeCoins: Number(row.fee_coins),
               netCoins: Number(row.net_coins),
               createdAt: String(row.created_at),
               availableAt: String(row.available_at),
               releasedAt: row.released_at ? String(row.released_at) : null,
             }));
-            setSprayEarnings(mapped);
+            setSprayEarnings((previous) =>
+              JSON.stringify(previous) === JSON.stringify(mapped) ? previous : mapped);
             const serverPendingSprays = mapped
-              .filter((row) => !row.releasedAt)
+              .filter((row) => row.direction === 'received' && !row.releasedAt)
               .reduce((sum, row) => sum + row.netCoins, 0);
-            const effectivePending = Math.max(nextPending, serverPendingSprays);
+            const effectivePending = (Number(walletData?.pending_withdrawable_coins_balance) || 0) + serverPendingSprays;
             if (effectivePending !== nextPending) {
               nextPending = effectivePending;
               balanceChanged = true;
@@ -296,36 +336,12 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               nextGifts = [gift, ...nextGifts];
               balanceChanged = true;
 
-              const txId = `etx_gift_${gift.id}`;
-              if (!nextEarnTx.some((t) => t.relatedId === gift.id)) {
-                const giftCoins = gift.recipientEarningsNaira || Math.floor(gift.amountNaira * 0.915);
-                if (gift.settledToWalletAt || isSettledByNextWorkingDay(gift.createdAt)) {
-                  nextEarnings += giftCoins;
-                  nextEarnTx.unshift({
-                    id: txId,
-                    createdAt: gift.createdAt,
-                    type: 'settlement',
-                    amountNaira: giftCoins,
-                    description: `Settled ${gift.snapshot.name} from ${gift.senderName}`,
-                    relatedId: gift.id,
-                  });
-                } else {
-                  nextPending += giftCoins;
-                  nextEarnTx.unshift({
-                    id: txId,
-                    createdAt: gift.createdAt,
-                    type: 'pending_gift',
-                    amountNaira: giftCoins,
-                    description: `Gift from ${gift.senderName} · settles next working day`,
-                    relatedId: gift.id,
-                  });
-                }
-              }
+              // The signed database ledger supplies pending and available credits.
             }
           }
         }
 
-        const updatedState = settleDuePendingEarnings({
+        const nextState = {
           ...prev,
           gifts: nextGifts,
           walletsByEmail: {
@@ -334,15 +350,18 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
               ...current,
               loveCoinsBalance: nextLoveCoins,
               availableEarningsNaira: nextEarnings,
+              reservedEarningsNaira: nextReserved,
               pendingEarningsNaira: nextPending,
               coinTransactions: nextCoinTx,
               earningsTransactions: nextEarnTx,
             },
           },
-        });
+        };
+        const updatedState = supabase && targetUserId ? nextState : settleDuePendingEarnings(nextState);
 
-        if (balanceChanged || nextGifts.length !== prev.gifts.length || updatedState !== prev) {
-          commitNext(updatedState);
+        if (balanceChanged || nextGifts.length !== prev.gifts.length ||
+            JSON.stringify(nextPayoutRequests) !== JSON.stringify(prev.payoutRequests)) {
+          commitNext({ ...updatedState, payoutRequests: nextPayoutRequests });
         }
       } catch {
         // Fallback gracefully
@@ -421,46 +440,49 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const submitCheckout = useCallback(
-    (draft: ComposeGiftDraft): CheckoutResult => {
-      const result = createPaidGiftIdempotent(stateRef.current, draft);
-      commitNext(result.nextState);
-      if (result.ok && result.gift && !result.alreadyProcessed) {
-        const gift = result.gift;
-        if (draft.paymentMode === 'coin_balance' && supabase) {
-          void (async () => {
-            const { data: sessionData } = await supabase.auth.getSession();
-            if (sessionData.session?.user?.id) {
-              const { error: rpcError } = await supabase.rpc('send_love_coin_gift', {
-                p_gift_id: gift.id,
-                p_checkout_attempt_id: gift.checkoutAttemptId,
-                p_recipient_email: gift.recipientEmail ?? '',
-                p_recipient_name: gift.recipientName,
-                p_sender_name: gift.senderName,
-                p_amount_naira: gift.amountNaira,
-                p_promise_text: gift.promiseText,
-                p_promise_card_style: gift.promiseCardStyle ?? 'silk-crimson',
-                p_message_text: gift.messageText ?? null,
-                p_emote: gift.emote,
-                p_has_voice_note: gift.hasVoiceNote,
-                p_voice_note_source: gift.voiceNoteSource,
-                p_voice_note_duration_sec: gift.voiceNoteDurationSec ?? null,
-                p_snapshot: gift.snapshot,
-                p_voice_note_url: gift.voiceNoteUrl ?? null,
-              });
-              if (rpcError) {
-                // Fallback: still publish gift row if RPC isn't migrated yet, then sync wallet
-                await publishGiftToSupabase(gift);
-              }
-              await refreshLiveWallet(sessionData.session.user.id, sessionData.session.user.email);
-            } else {
-              await publishGiftToSupabase(gift);
-            }
-          })();
-        } else {
-          void publishGiftToSupabase(gift);
-        }
+    async (draft: ComposeGiftDraft): Promise<CheckoutResult> => {
+      const current = stateRef.current;
+      if (draft.paymentMode !== 'coin_balance' || !supabase) {
+        return { ok: false, error: 'Complete card or bank payments through Paystack checkout.', nextState: current };
       }
-      return result;
+      const existing = current.gifts.find((gift) => gift.checkoutAttemptId === draft.checkoutAttemptId);
+      if (existing) return { ok: true, alreadyProcessed: true, gift: existing, nextState: current };
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.user?.email) {
+        return { ok: false, error: 'Sign in again before sending this gift.', nextState: current };
+      }
+      const snapshot = createGiftSnapshot(draft.catalogItem, draft.amountNaira);
+      const { error: rpcError } = await supabase.rpc('send_love_coin_gift', {
+        p_gift_id: draft.giftId, p_checkout_attempt_id: draft.checkoutAttemptId,
+        p_recipient_email: draft.recipientEmail.trim().toLowerCase(),
+        p_recipient_name: draft.recipientName.trim(), p_sender_name: draft.senderName.trim(),
+        p_amount_naira: draft.amountNaira, p_promise_text: draft.promiseText.trim(),
+        p_promise_card_style: draft.promiseCardStyle ?? 'silk-crimson',
+        p_message_text: draft.messageText?.trim() || null, p_emote: draft.emote,
+        p_has_voice_note: draft.hasVoiceNote, p_voice_note_source: draft.voiceNoteSource,
+        p_voice_note_duration_sec: draft.voiceNoteDurationSec ?? null,
+        p_snapshot: snapshot, p_voice_note_url: draft.voiceNoteUrl ?? null,
+      });
+      if (rpcError) return { ok: false, error: rpcError.message, nextState: current };
+      const gift: SentGift = {
+        id: draft.giftId, checkoutAttemptId: draft.checkoutAttemptId, createdAt: draft.createdAt,
+        senderName: draft.senderName.trim(), senderEmail: data.session.user.email,
+        recipientName: draft.recipientName.trim(), recipientEmail: draft.recipientEmail.trim().toLowerCase(),
+        promiseText: draft.promiseText.trim(), promiseCardStyle: draft.promiseCardStyle ?? 'silk-crimson',
+        messageText: draft.messageText?.trim() || undefined, emote: draft.emote,
+        amountNaira: draft.amountNaira, coinsSpent: draft.amountNaira, platformFeeNaira: 0,
+        recipientEarningsNaira: draft.amountNaira, hasVoiceNote: draft.hasVoiceNote,
+        voiceNoteSource: draft.voiceNoteSource, voiceNoteBlobKey: draft.voiceNoteBlobKey,
+        voiceNoteUrl: draft.voiceNoteUrl, voiceNoteDurationSec: draft.voiceNoteDurationSec, snapshot,
+      };
+      const latest = stateRef.current;
+      const nextState = { ...latest,
+        gifts: latest.gifts.some((item) => item.id === gift.id) ? latest.gifts : [gift, ...latest.gifts],
+        processedCheckoutIds: [...latest.processedCheckoutIds, draft.checkoutAttemptId],
+      };
+      commitNext(nextState);
+      await refreshLiveWallet(data.session.user.id, data.session.user.email);
+      return { ok: true, gift, nextState };
     },
     [commitNext, refreshLiveWallet],
   );
@@ -529,7 +551,8 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
       const emailToUse = overrideEmail ?? prev.signedInEmail;
       const usernameToUse = overrideUsername ?? (cachedUsername(emailToUse) || emailToUse.split('@')[0]);
       const result = claimGiftIdempotent(prev, giftId, emailToUse, now, usernameToUse);
-      commitNext(result.nextState);
+      // Opening a gift is independent of server-side earnings settlement.
+      commitNext(supabase ? { ...result.nextState, walletsByEmail: prev.walletsByEmail } : result.nextState);
       if (result.status === 'claimed_now' && supabase && emailToUse) {
         void supabase
           .from('gifts')
@@ -574,22 +597,29 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
   );
 
   const submitWithdrawal = useCallback(
-    (amountNaira: number, bankAccount: DemoBankAccount) => {
-      const payoutId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const now = new Date().toISOString();
-      const prev = stateRef.current;
-      const res = requestWithdrawal(
-        prev,
-        prev.signedInEmail,
-        amountNaira,
-        bankAccount,
-        payoutId,
-        now,
-      );
-      commitNext(res.nextState);
-      return { ok: res.ok, error: res.error, payoutId: res.payout?.id };
+    async (amountNaira: number, bankAccount: DemoBankAccount, reference: string) => {
+      if (!supabase) return { ok: false, error: 'Secure withdrawals require a signed in account.' };
+      const { data } = await supabase.auth.getSession();
+      if (!data.session?.access_token) return { ok: false, error: 'Sign in again before withdrawing.' };
+      try {
+        const response = await fetch('/api/paystack/transfer', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reference, amountNaira, bankName: bankAccount.bankName,
+            bankCode: bankAccount.bankCode, accountNumber: bankAccount.accountNumber }),
+        });
+        const result = await response.json().catch(() => ({})) as {
+          error?: string; withdrawal?: { reference: string; status: string };
+        };
+        if (!response.ok) return { ok: false, error: result.error || 'Withdrawal could not be started.' };
+        await refreshLiveWallet(data.session.user.id, data.session.user.email);
+        return { ok: true, payoutId: result.withdrawal?.reference || reference,
+          status: result.withdrawal?.status || 'submitted' };
+      } catch {
+        return { ok: false, error: 'Could not confirm withdrawal status. Check your payout history before retrying.' };
+      }
     },
-    [commitNext],
+    [refreshLiveWallet],
   );
 
   const resolvePayout = useCallback(
