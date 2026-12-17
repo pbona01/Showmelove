@@ -78,6 +78,7 @@ export function WithdrawScreen({
   const [resolveError, setResolveError] = useState<string | null>(null);
 
   const [confirming, setConfirming] = useState(false);
+  const [historySheetOpen, setHistorySheetOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const withdrawalReference = useRef<string | null>(null);
@@ -226,32 +227,33 @@ export function WithdrawScreen({
   };
 
   return (
-    <div className="max-w-4xl mx-auto pb-12 space-y-6">
-      {/* Header matching Mockup 06 */}
+    <div className="max-w-4xl mx-auto pb-8 space-y-3.5 sm:space-y-5">
+      {/* Compact Header with History Pill */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to Dashboard"
-            className="min-h-[42px] min-w-[42px] rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] flex items-center justify-center hover:bg-[var(--bg-raised)] transition-colors cursor-pointer"
+            className="min-h-[38px] min-w-[38px] rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] flex items-center justify-center hover:bg-[var(--bg-raised)] transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)]">
-            Withdraw Gifted Rewards
+          <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)]">
+            Withdraw
           </h1>
         </div>
 
-        <span className="text-xs font-medium text-[var(--text-secondary)] hidden sm:inline">
+        <button
+          type="button"
+          onClick={() => setHistorySheetOpen(true)}
+          data-testid="withdraw-history-pill-btn"
+          className="lg:hidden min-h-[34px] px-3.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--text-primary)] hover:border-[#8439D5]/50 transition-colors cursor-pointer"
+        >
+          History ({userPayouts.length})
+        </button>
+        <span className="hidden lg:inline text-xs font-medium text-[var(--text-secondary)]">
           Nigerian bank payout
-        </span>
-      </div>
-
-      <div className="rounded-2xl border border-[#8439D5]/20 bg-[#F3E8FF]/30 dark:bg-[#2A1942]/30 p-3 text-xs text-[var(--text-secondary)] leading-relaxed flex items-center gap-2.5">
-        <Receipt className="w-4 h-4 text-[#8439D5] dark:text-[#C084FC] shrink-0" />
-        <span>
-          <strong className="text-[var(--text-primary)]">Gifting Policy:</strong> Deposited coins are reserved exclusively for gifting and coin sprays. Only Gifted Rewards received from others can be withdrawn.
         </span>
       </div>
 
@@ -268,62 +270,53 @@ export function WithdrawScreen({
           </Button>
         </section>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Mockup 06 Withdraw Rewards Flow */}
-          <div className="lg:col-span-6 space-y-5">
-            {/* Purple-Lit Available to Withdraw Hero Card matching Mockup 06 */}
-            <section className="rewards-glow-surface rounded-[28px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-5 sm:p-6 flex items-center justify-between gap-4 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
-              <div className="space-y-1 min-w-0">
-                <p className="text-xs sm:text-sm font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
-                  Available to withdraw
-                </p>
-                <p
-                  className="text-3xl sm:text-[40px] font-bold tabular-nums text-[#20111D] dark:text-white leading-none"
-                  data-testid="withdraw-available-balance"
-                >
-                  {formatNaira(currentWallet.availableEarningsNaira)}
-                </p>
-                {currentWallet.reservedEarningsNaira > 0 && (
-                  <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF] pt-1">
-                    Pending payout: {formatNaira(currentWallet.reservedEarningsNaira)}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column: Compact One-Screen Withdraw Card */}
+          <div className="lg:col-span-6 space-y-3.5">
+            {/* Unified Purple-to-Magenta Balance + Linked Bank Strip */}
+            <section className="rewards-glow-surface rounded-[24px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-4 sm:p-5 space-y-3 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
+                    Available to withdraw
                   </p>
-                )}
+                  <p
+                    className="text-2xl sm:text-4xl font-bold tabular-nums text-[#20111D] dark:text-white leading-tight"
+                    data-testid="withdraw-available-balance"
+                  >
+                    {formatNaira(currentWallet.availableEarningsNaira)}
+                  </p>
+                  {currentWallet.reservedEarningsNaira > 0 && (
+                    <p className="text-[11px] tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
+                      Pending payout: {formatNaira(currentWallet.reservedEarningsNaira)}
+                    </p>
+                  )}
+                </div>
+                <PurpleGiftBoxSvg className="w-14 h-14 sm:w-20 sm:h-20 shrink-0" />
               </div>
-              <PurpleGiftBoxSvg className="w-20 h-20 sm:w-24 sm:h-24 shrink-0" />
-            </section>
 
-            {/* Withdrawal Method Card matching Mockup 06 */}
-            <section className="space-y-2">
-              <h2 className="text-sm font-bold text-[var(--text-primary)] px-1">
-                Withdrawal method
-              </h2>
               <button
                 type="button"
                 onClick={() => setBankSheetOpen(true)}
                 data-testid="withdraw-bank-method-btn"
-                className="w-full text-left apple-card rounded-[22px] p-4 flex items-center justify-between gap-3 hover:border-[#8439D5]/50 dark:hover:border-[#A855F7]/55 transition-all cursor-pointer"
+                className="w-full text-left rounded-2xl bg-black/10 dark:bg-black/35 border border-[#8439D5]/20 dark:border-white/10 px-3 py-2.5 flex items-center justify-between gap-2.5 hover:border-[#FF5EA4]/50 transition-all cursor-pointer"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-[#F3E8FF] dark:bg-[#2A1942] border border-[#8439D5]/20 dark:border-[#A855F7]/25 flex items-center justify-center shrink-0">
-                    <Building2 className="w-5 h-5 text-[#8439D5] dark:text-[#C084FC]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-bold text-[var(--text-primary)] truncate">
-                      {bankName || 'Link Bank Account'}
-                    </p>
-                    <p className="text-xs text-[var(--text-secondary)] tabular-nums truncate">
-                      {accountNumber
-                        ? `${maskAccountNumber(accountNumber)} · ${accountName}`
-                        : 'Tap to add Nigerian bank account'}
-                    </p>
-                  </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="w-4 h-4 text-[#8439D5] dark:text-[#C084FC] shrink-0" />
+                  <p className="text-xs font-semibold text-[#20111D] dark:text-white truncate tabular-nums">
+                    {accountNumber
+                      ? `${bankName} · ${maskAccountNumber(accountNumber)}`
+                      : 'Tap to add Nigerian bank account'}
+                  </p>
                 </div>
-                <ChevronRight className="w-5 h-5 text-[var(--text-secondary)] shrink-0" />
+                <span className="text-xs font-bold text-[#E10B5C] dark:text-[#FF5EA4] shrink-0">
+                  {accountNumber ? 'Change' : 'Link'}
+                </span>
               </button>
             </section>
 
-            {/* Amount Input with Inline Max Pill + Payout Breakdown */}
-            <section className="apple-card rounded-[28px] p-5 space-y-4">
+            {/* Amount Input with Quick Presets + 1-Line Summary */}
+            <section className="apple-card rounded-[24px] p-4 sm:p-5 space-y-3">
               {successReceipt && (
                 <ReceiptPrintCard data-testid="withdraw-success-state">
                   <div role="status" className="space-y-2">
@@ -422,37 +415,44 @@ export function WithdrawScreen({
                     </div>
                   </div>
 
-                  {/* Payout Summary Card matching Mockup 06 */}
-                  <div className="rounded-2xl bg-[var(--bg-raised)] border border-[var(--border-subtle)] p-4 space-y-2.5 text-xs sm:text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
-                        <Coins className="w-4 h-4" />
-                        <span>Withdrawal amount</span>
-                      </span>
-                      <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                        <Counter value={summary.grossAmountNaira} formatter={formatNaira} />
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-[var(--text-secondary)]">
-                        <Receipt className="w-4 h-4" />
-                        <span>Payout fee</span>
-                      </span>
-                      <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                        {summary.payoutFeeNaira === 0
-                          ? 'Free (0 Love Coins)'
-                          : `-${formatNaira(summary.payoutFeeNaira)}`}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-subtle)]">
-                      <span className="inline-flex items-center gap-2 font-bold text-[var(--text-primary)]">
-                        <WalletIcon className="w-4 h-4 text-[#E10B5C] dark:text-[#FF3888]" />
-                        <span>You receive</span>
-                      </span>
-                      <span className="text-base sm:text-lg font-bold tabular-nums text-[#E10B5C] dark:text-[#FF3888]">
+                  {/* Quick Amount Presets */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {[1000, 5000, 10000].map((preset) => {
+                      const active = parsedAmount === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setAmountInput(String(preset));
+                            setError(null);
+                          }}
+                          className={`py-1.5 rounded-xl border text-xs font-bold tabular-nums transition-all cursor-pointer ${
+                            active
+                              ? 'cta-pink-surface text-white border-transparent shadow-xs'
+                              : 'bg-[var(--bg-raised)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[#E10B5C]/40'
+                          }`}
+                        >
+                          {preset.toLocaleString('en-NG')} LC
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Compact 1-Line Payout Summary */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs sm:text-sm">
+                    <span className="text-[var(--text-secondary)]">
+                      Fee:{' '}
+                      <strong className="text-[var(--text-primary)]">
+                        {summary.payoutFeeNaira === 0 ? 'Free' : formatNaira(summary.payoutFeeNaira)}
+                      </strong>
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      You receive:{' '}
+                      <strong className="text-[#E10B5C] dark:text-[#FF3888] tabular-nums">
                         {formatNaira(summary.netReceivedNaira)}
-                      </span>
-                    </div>
+                      </strong>
+                    </span>
                   </div>
 
                   <Button
@@ -464,7 +464,11 @@ export function WithdrawScreen({
                     data-testid="withdraw-review-btn"
                   >
                     <Send className="w-4 h-4" />
-                    <span>Withdraw now</span>
+                    <span>
+                      {Number.isFinite(parsedAmount) && parsedAmount > 0
+                        ? `Withdraw ${parsedAmount.toLocaleString('en-NG')} LC`
+                        : 'Withdraw now'}
+                    </span>
                   </Button>
 
                   <DisabledHintPill
@@ -475,11 +479,6 @@ export function WithdrawScreen({
                         : `You need at least ${formatNaira(ECONOMY_CONFIG.MIN_WITHDRAWAL_NAIRA)} in Available to withdraw`
                     }
                   />
-
-                  <div className="flex items-center justify-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <p>Secure payout to your bank account. {ECONOMY_CONFIG.PAYOUT_PROCESSING_COPY}</p>
-                  </div>
                 </>
               ) : (
                 <div className="rounded-2xl bg-[var(--bg-raised)] border border-[#E10B5C]/30 dark:border-[#FF176C]/35 p-4 space-y-4">
@@ -531,8 +530,8 @@ export function WithdrawScreen({
             </section>
           </div>
 
-          {/* Right Column: Payout History & Status Resolution */}
-          <section className="lg:col-span-6 apple-card rounded-[28px] p-5 sm:p-6 space-y-4">
+          {/* Right Column: Payout History (Desktop inline; mobile via History sheet) */}
+          <section className="hidden lg:block lg:col-span-6 apple-card rounded-[28px] p-5 sm:p-6 space-y-4">
             <div>
               <h2 className="text-lg font-bold text-[var(--text-primary)]">
                 Payout history
@@ -739,6 +738,46 @@ export function WithdrawScreen({
             Cancel
           </Button>
         </div>
+      </BottomSheet>
+
+      {/* Mobile Payout History Sheet */}
+      <BottomSheet
+        open={historySheetOpen}
+        title={`Payout History (${userPayouts.length})`}
+        onClose={() => setHistorySheetOpen(false)}
+      >
+        {userPayouts.length === 0 ? (
+          <p className="text-xs text-[var(--text-secondary)] py-4 text-center">
+            No withdrawal requests yet.
+          </p>
+        ) : (
+          <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+            {userPayouts.map((payout) => (
+              <div
+                key={`sheet_${payout.id}`}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                    {formatNaira(payout.netAmountNaira)}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)] truncate">
+                    {payout.bankAccount.bankName} · {maskAccountNumber(payout.bankAccount.accountNumber)}
+                  </p>
+                </div>
+                <span className="text-xs font-bold shrink-0">
+                  {payout.status === 'completed' ? (
+                    <span className="text-[#087F56] dark:text-[#24C888]">Paid</span>
+                  ) : payout.status === 'failed' ? (
+                    <span className="text-[#E10B5C] dark:text-[#FF3888]">Failed</span>
+                  ) : (
+                    <span className="text-amber-500">Pending</span>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </BottomSheet>
     </div>
   );
