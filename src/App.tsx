@@ -731,7 +731,7 @@ function ShowmeloveShell() {
             isLeaderboardTab ? 'text-[#E61472] dark:text-[#FF62A9]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}>
             <Trophy className="w-5 h-5" />
-            <span className="truncate max-w-[68px]">Top Leaderboard</span>
+            <span className="whitespace-nowrap">Leaderboard</span>
           </span>
         </button>
 

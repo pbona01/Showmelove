@@ -407,8 +407,8 @@ export function WalletScreen({
                 >
                   <Counter value={currentWallet.loveCoinsBalance} formatter={(v) => v.toLocaleString('en-NG')} />
                 </p>
-                <p className="text-[11px] font-medium text-white/90 truncate">
-                  Spendable across every Showmelove gift
+                <p className="text-[11px] font-medium text-white/90">
+                  Spendable on gifts &amp; sprays
                 </p>
               </div>
             </div>
