@@ -387,6 +387,21 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         activeUserId = session?.user?.id || '';
         activeUserEmail = email;
         if (typeof metadata.username === 'string') cacheUsername(email, metadata.username);
+        const savedBank = metadata.default_bank_account;
+        if (savedBank && typeof savedBank === 'object' && savedBank.accountNumber && savedBank.accountName) {
+          const prev = stateRef.current;
+          if (!prev.defaultBankAccount.accountNumber) {
+            commitNext({
+              ...prev,
+              defaultBankAccount: {
+                bankName: String(savedBank.bankName || prev.defaultBankAccount.bankName || ''),
+                bankCode: String(savedBank.bankCode || prev.defaultBankAccount.bankCode || ''),
+                accountNumber: String(savedBank.accountNumber || ''),
+                accountName: String(savedBank.accountName || ''),
+              },
+            });
+          }
+        }
         signInDemoEmail(email, displayName);
         void refreshLiveWallet(activeUserId, email);
       }
@@ -605,8 +620,15 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         const response = await fetch('/api/paystack/transfer', {
           method: 'POST',
           headers: { Authorization: `Bearer ${data.session.access_token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reference, amountNaira, bankName: bankAccount.bankName,
-            bankCode: bankAccount.bankCode, accountNumber: bankAccount.accountNumber }),
+          body: JSON.stringify({
+            reference,
+            payoutId: reference,
+            amountNaira,
+            bankName: bankAccount.bankName,
+            bankCode: bankAccount.bankCode,
+            accountNumber: bankAccount.accountNumber,
+            accountName: bankAccount.accountName,
+          }),
         });
         const result = await response.json().catch(() => ({})) as {
           error?: string; withdrawal?: { reference: string; status: string };
@@ -645,6 +667,11 @@ export function ShowmeloveProvider({ children }: { children: ReactNode }) {
         ...prev,
         defaultBankAccount: { ...bankAccount },
       });
+      if (supabase) {
+        void supabase.auth.updateUser({
+          data: { default_bank_account: bankAccount },
+        });
+      }
     },
     [commitNext],
   );

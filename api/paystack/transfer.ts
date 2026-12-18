@@ -131,6 +131,14 @@ export default async function handler(req: any, res: any) {
         return reply(res, 422, { error: transfer.message || 'Transfer could not be completed. Your balance was returned.' });
       }
       if (checked.status === 'paid') return reply(res, 200, { ok: true, withdrawal: checked });
+      if (transferResponse.status >= 400 && transferResponse.status < 500 && checked.status === 'reserved') {
+        await rpc('update_user_withdrawal', {
+          p_reference: reference,
+          p_status: 'failed',
+          p_failure_reason: transfer.message || 'Transfer rejected by Paystack.',
+        });
+        return reply(res, 422, { error: transfer.message || 'Transfer rejected by Paystack. Your balance was returned.' });
+      }
       return reply(res, 202, { ok: true, pending: true, reference,
         message: transfer.message || 'Transfer status is being checked. Your balance remains reserved.' });
     }

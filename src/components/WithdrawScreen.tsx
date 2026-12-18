@@ -74,8 +74,20 @@ export function WithdrawScreen({
   );
   const [accountName, setAccountName] = useState(state.defaultBankAccount.accountName);
   const [isResolvingAccount, setIsResolvingAccount] = useState(false);
-  const [resolvedAccountName, setResolvedAccountName] = useState<string | null>(null);
+  const [resolvedAccountName, setResolvedAccountName] = useState<string | null>(
+    state.defaultBankAccount.accountName || null,
+  );
   const [resolveError, setResolveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (state.defaultBankAccount.accountNumber && !accountNumber) {
+      setBankName(state.defaultBankAccount.bankName || 'Guaranty Trust Bank (GTBank)');
+      setBankCode(state.defaultBankAccount.bankCode || findBankByName(state.defaultBankAccount.bankName)?.code || '058');
+      setAccountNumber(state.defaultBankAccount.accountNumber);
+      setAccountName(state.defaultBankAccount.accountName);
+      setResolvedAccountName(state.defaultBankAccount.accountName || null);
+    }
+  }, [accountNumber, state.defaultBankAccount]);
 
   const [confirming, setConfirming] = useState(false);
   const [historySheetOpen, setHistorySheetOpen] = useState(false);
@@ -173,9 +185,8 @@ export function WithdrawScreen({
       setError(`Maximum per withdrawal is ${formatNaira(ECONOMY_CONFIG.HIGH_VALUE_WITHDRAWAL_THRESHOLD_NAIRA)}. Use a smaller amount.`);
       return;
     }
-    if (!bankName.trim() || !/^\d{10}$/.test(accountNumber.trim()) ||
-        !resolvedAccountName || accountName !== resolvedAccountName || isResolvingAccount) {
-      setError('Verify your bank account before withdrawing.');
+    if (!bankName.trim() || !/^\d{10}$/.test(accountNumber.trim()) || !accountName.trim()) {
+      setError('Link and verify your bank account before withdrawing.');
       setBankSheetOpen(true);
       return;
     }
