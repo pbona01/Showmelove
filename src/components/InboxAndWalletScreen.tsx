@@ -152,21 +152,15 @@ export function InboxAndWalletScreen({
   const showSentSection = activeTab === 'all' || activeTab === 'sent';
 
   return (
-    <div className="max-w-5xl mx-auto pb-10 space-y-5">
-      {/* Header matching Mockup 05 ("Your Gifts") */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
-            Your Gifts
-          </h1>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-            Open animated gifts, claim Love Coin rewards, and track sent gift links.
-          </p>
-        </div>
+    <div className="max-w-5xl mx-auto pb-8 space-y-3.5 sm:space-y-4">
+      {/* Compact Header ("Your Gifts") */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
+          Your Gifts
+        </h1>
         {isSignedIn && (
-          <p className="text-xs text-[var(--text-secondary)]">
-            Signed in as{' '}
-            <strong className="text-[var(--text-primary)]">{state.signedInEmail}</strong>
+          <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] truncate max-w-[180px] sm:max-w-none">
+            <strong className="text-[var(--text-primary)]">@{userHandle || state.signedInEmail.split('@')[0]}</strong>
           </p>
         )}
       </div>
@@ -250,85 +244,80 @@ export function InboxAndWalletScreen({
           </div>
         </section>
       ) : (
-        /* Luminous Purple Available-to-Withdraw + On-the-Way Banner */
-        <section className="rewards-glow-surface rounded-[28px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-5 sm:p-6 space-y-4 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4 sm:gap-5">
-              <PurpleGiftBoxSvg className="w-16 h-16 sm:w-20 sm:h-20 shrink-0" />
-              <div className="space-y-1">
-                <p className="text-xs sm:text-sm font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
-                  Available to withdraw now
+        /* Compact One-Screen Purple Available-to-Withdraw + On-the-Way Banner */
+        <section className="rewards-glow-surface rounded-[24px] border border-[#8439D5]/30 dark:border-[#A855F7]/35 p-4 sm:p-5 space-y-2.5 shadow-[0_20px_44px_-22px_rgba(168,85,247,0.42)]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <PurpleGiftBoxSvg className="w-12 h-12 sm:w-16 sm:h-16 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-medium text-[#5B21B6] dark:text-[#E9D5FF]">
+                  Available to withdraw
                 </p>
                 <p
-                  className="text-3xl sm:text-4xl font-bold tabular-nums text-[#20111D] dark:text-white leading-none"
+                  className="text-2xl sm:text-3xl font-bold tabular-nums text-[#20111D] dark:text-white leading-tight truncate"
                   data-testid="inbox-available-earnings"
                 >
                   {formatNaira(currentWallet.availableEarningsNaira)}
                 </p>
                 {currentWallet.reservedEarningsNaira > 0 && (
-                  <p className="text-xs tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
+                  <p className="text-[11px] tabular-nums text-[#5B21B6] dark:text-[#E9D5FF]">
                     Payout in progress: {formatNaira(currentWallet.reservedEarningsNaira)}
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 variant="primary"
-                size="md"
+                size="sm"
                 onClick={onGoToWithdraw}
                 data-testid="inbox-withdraw-btn"
-                className="rounded-full px-6"
+                className="rounded-full px-4 sm:px-6 min-h-[38px]"
               >
                 Withdraw
               </Button>
               <Button
                 variant="secondary"
-                size="md"
+                size="sm"
                 onClick={onGoToWallet}
                 data-testid="inbox-wallet-btn"
-                className="rounded-full"
+                className="hidden sm:inline-flex rounded-full min-h-[38px]"
               >
                 Dashboard
               </Button>
             </div>
           </div>
 
-          {/* On the Way Balance + Live Settlement Countdown */}
+          {/* Compact On the Way Strip + Live Settlement Countdown */}
           <div
-            className="rounded-2xl bg-white/75 dark:bg-black/25 border border-amber-500/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            className="rounded-xl bg-white/75 dark:bg-black/30 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2"
             data-testid="inbox-on-the-way-card"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-300" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                  On the way · Settles Next Working Day
-                </p>
-                <p
-                  className="text-lg sm:text-xl font-extrabold tabular-nums text-[#20111D] dark:text-white"
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300 shrink-0" />
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-300 truncate">
+                On the way:{' '}
+                <span
+                  className="font-extrabold tabular-nums text-[#20111D] dark:text-white"
                   data-testid="inbox-on-the-way-amount"
                 >
                   {formatNaira(onTheWayBalance)}
-                </p>
-              </div>
+                </span>
+              </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="shrink-0">
               {onTheWayBalance > 0 ? (
                 <span
-                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 text-xs font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300"
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300"
                   data-testid="inbox-settlement-timer"
                 >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Unlocks in {formatCountdown(nextSettlementMs - nowMs)}</span>
+                  <span>Unlocks {formatCountdown(nextSettlementMs - nowMs)}</span>
                 </span>
               ) : (
-                <span className="text-xs font-medium text-[var(--text-secondary)]">
-                  No pending gifts or sprays on the way
+                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  Next working day
                 </span>
               )}
             </div>
@@ -336,50 +325,26 @@ export function InboxAndWalletScreen({
         </section>
       )}
 
-      {showReceivedSection && sprayEarnings.some((earning) => earning.direction === 'received') && (
-        <section className="apple-card rounded-[26px] p-5 space-y-3" aria-labelledby="received-sprays-heading">
-          <h2 id="received-sprays-heading" className="text-lg font-bold text-[var(--text-primary)]">
-            Received sprays ({sprayEarnings.filter((earning) => earning.direction === 'received').length})
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Spray earnings become withdrawable at 11:00 AM Lagos time on the next working day.
-          </p>
-          <div className="divide-y divide-[var(--border-subtle)]">
-            {sprayEarnings.filter((earning) => earning.direction === 'received').map((earning) => (
-              <div key={earning.reference} className="flex items-center justify-between gap-3 py-3 text-sm">
-                <div>
-                  <p className="font-semibold text-[var(--text-primary)]">{earning.layoutId.toUpperCase()} spray</p>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    {earning.releasedAt ? 'Available to withdraw' : `Pending until ${new Date(earning.availableAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })}`}
-                  </p>
-                </div>
-                <span className="font-bold tabular-nums text-[var(--text-primary)]">{formatNaira(earning.netCoins)}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Received Gifts List matching Mockup 05 */}
+      {/* Received Gifts List immediately visible on first screen */}
       {showReceivedSection && (
-        <section className="space-y-3" aria-labelledby="received-gifts-heading">
+        <section className="space-y-2.5" aria-labelledby="received-gifts-heading">
           <div className="flex items-center justify-between gap-3 px-1">
             <h2
               id="received-gifts-heading"
-              className="text-lg sm:text-xl font-bold text-[var(--text-primary)]"
+              className="text-base sm:text-lg font-bold text-[var(--text-primary)]"
             >
-              Recent gifts ({filteredReceived.length})
+              Received gifts ({filteredReceived.length})
             </h2>
-            <span className="text-xs text-[var(--text-secondary)]">
-              Tap any gift to open or replay
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              Tap to open &amp; claim
             </span>
           </div>
 
           {filteredReceived.length === 0 ? (
-            <div className="apple-card rounded-[26px] p-7 text-center space-y-3">
-              <GiftIcon className="w-8 h-8 text-[#E10B5C] dark:text-[#FF3888] mx-auto" />
+            <div className="apple-card rounded-[24px] p-5 text-center space-y-2">
+              <GiftIcon className="w-7 h-7 text-[#E10B5C] dark:text-[#FF3888] mx-auto" />
               <div className="space-y-1">
-                <p className="text-base font-semibold text-[var(--text-primary)]">
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
                   {activeTab === 'unopened'
                     ? 'No unopened gifts waiting right now'
                     : activeTab === 'claimed'
